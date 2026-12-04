@@ -60,7 +60,7 @@ jobs:
           git -C "$RUNNER_TEMP/dyno-llama" fetch --depth 1 origin 5bda51bfbc62e64193221e639f6ad4e08767d760
           git -C "$RUNNER_TEMP/dyno-llama" checkout --detach FETCH_HEAD
           # No embedded web UI. build-capture.py sets this too; configuring first also covers a tag whose copy of the
-          # script predates that (v0.6.19), since the build script comes from the tag and the choice stays in the cache.
+          # script predates that, since the build script comes from the tag and the choice stays in the cache.
           cmake -S "$RUNNER_TEMP/dyno-llama" -B "$RUNNER_TEMP/dyno-llama/build-dyno" -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_UI=OFF
           uv run --frozen python scripts/llama/build-capture.py "$RUNNER_TEMP/dyno-llama"
           grep -q 'LLAMA_USE_PREBUILT_UI:BOOL=OFF' "$RUNNER_TEMP/dyno-llama/build-dyno/CMakeCache.txt"
