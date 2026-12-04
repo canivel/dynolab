@@ -462,6 +462,11 @@ final class MonitorModel {
                 + "\(model.missingFiles.count == 1 ? "is" : "are") missing. Download it again in Discover (it resumes), then start it."
             return
         }
+        if let type = model.unsupportedType {
+            serverActionError = "\(model.shortName) is a \(type) model, and this version of Dyno Lab has no such architecture, "
+                + "so it can't load it. If the model is new, check for an update (Dyno Lab → Check for Updates)."
+            return
+        }
         guard let first = UInt16(exactly: launchPort), first > 0 else {
             serverActionError = "Choose a port between 1 and 65535."; return
         }

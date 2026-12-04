@@ -51,7 +51,8 @@ def _mlp(layer):
     mlp = getattr(layer, 'mlp', None) or getattr(layer, 'feed_forward', None)
     if mlp is None or not all(hasattr(mlp, n) for n in ('gate_proj', 'up_proj', 'down_proj')):
         raise ValueError('This hook needs a gated MLP with gate_proj, up_proj and down_proj (Llama, Qwen, Mistral, Gemma). '
-                         'Mixture-of-experts and other MLPs are not supported yet.')
+                         'Mixture-of-experts MLPs (Qwen3 MoE, Qwen4) and other MLPs are not supported yet: '
+                         'use block_output or attn_output.')
     return mlp
 
 
@@ -132,14 +133,20 @@ def install(model, layers, hook, captured, active, collecting, config=None):
         if hook == 'block_output':
             decoder[index] = BlockTap(layer, index); module_path = f'{path}[i]'
         elif hook == 'attn_output':
-            attr = 'self_attn' if hasattr(layer, 'self_attn') else 'attention' if hasattr(layer, 'attention') else None
-            if attr is None: raise ValueError('This model has no self_attn module to hook')
+            # Hybrid decoders (Qwen3.5, Qwen4) have a linear-attention sublayer in most layers instead.
+            attr = next((a for a in ('self_attn', 'attention', 'linear_attn') if hasattr(layer, a)), None)
+            if attr is None: raise ValueError('This model has no attention module to hook')
             setattr(layer, attr, AttentionTap(getattr(layer, attr), index)); module_path = f'{path}[i].{attr}'
         else:
             mlp = _mlp(layer)
             attr = 'mlp' if getattr(layer, 'mlp', None) is mlp else 'feed_forward'
             setattr(layer, attr, MLPTap(mlp, index)); module_path = f'{path}[i].{attr}'
-    return dict(hook=hook, adapter=name, activation=activation if hook in MLP_HOOKS else None, module_path=module_path)
+    info = dict(hook=hook, adapter=name, activation=activation if hook in MLP_HOOKS else None, module_path=module_path)
+    streams = getattr(getattr(model, 'model', None), 'hc', None)
+    if hook == 'block_output' and isinstance(streams, int) and streams > 1:
+        # Qwen4 carries several residual streams side by side (hyper-connections): a block output is all of them.
+        info.update(streams=streams, note=f'{streams} hyper-connection streams, concatenated: width is {streams} x hidden size')
+    return info
 
 
 def check(model, tokenizer, layers, hook, text='The quick brown fox jumps over the lazy dog. In 1969, 2 + 2 = 4.'):

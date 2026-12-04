@@ -336,4 +336,5 @@ def resolve_model_dir(model_path: str) -> Path | None:
         from huggingface_hub import snapshot_download
         return Path(snapshot_download(model_path, local_files_only=True))
     except Exception:  # noqa: BLE001
-        return None
+        from ..models import cached_snapshot
+        return cached_snapshot(model_path)

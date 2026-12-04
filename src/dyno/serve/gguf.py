@@ -140,6 +140,24 @@ def _free_port() -> int:
         return probe.getsockname()[1]
 
 
+# What llama.cpp says when a file is newer than it is: an architecture, tokenizer or tensor layout it has never seen.
+NEWER_THAN_LLAMA = ("unknown model architecture", "unknown pre-tokenizer type", "unknown tokenizer", "wrong number of tensors",
+                    "missing tensor", "key not found in model")
+
+
+def load_failure(lines: list[str]) -> Optional[str]:
+    """Why llama-server couldn't load the model, from its log: the cause, not the last "exiting" line, and what to do
+    when the model is newer than this llama.cpp build."""
+    marker = "error loading model: "
+    cause = next((l.split(marker, 1)[1] for l in lines if marker in l), None)
+    if cause is None:
+        cause = next((l for l in reversed(lines) if "error" in l.lower() or "failed" in l.lower()), lines[-1] if lines else None)
+    if cause and any(sign in cause.lower() for sign in NEWER_THAN_LLAMA):
+        cause = (f"{cause}. This model is newer than the llama.cpp in this Dyno. Use an MLX build of the model "
+                 "(Discover lists them), or set DYNO_LLAMA_SERVER to a newer llama-server and start it with `dyno serve`.")
+    return cause
+
+
 class Backend:
     """llama-server, run through a guard process that stops it when this process goes, however it goes."""
 
@@ -164,8 +182,7 @@ class Backend:
         """None once the model is loaded, else why it couldn't load."""
         while True:
             if self.process.poll() is not None:
-                reason = next((l for l in reversed(self.lines) if "error" in l.lower() or "failed" in l.lower()), None)
-                return reason or (self.lines[-1] if self.lines else f"llama-server exited with status {self.process.returncode}")
+                return load_failure(list(self.lines)) or f"llama-server exited with status {self.process.returncode}"
             try:
                 with urllib.request.urlopen(self.url + "/health", timeout=2) as response:
                     if response.status == 200: return None
@@ -397,7 +414,7 @@ def main(argv: list[str], options: dict[str, Any], banner: str) -> int:
     try:
         problem = backend.wait_ready()
         if problem:
-            print(f"Could not load the model: {problem[:300]}", file=sys.stderr, flush=True)
+            print(f"Could not load the model: {problem[:420]}", file=sys.stderr, flush=True)
             return 1
         registry.note_model_loaded(name=model, load_seconds=time.perf_counter() - started)
         registry.tool_calls = "own"

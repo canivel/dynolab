@@ -253,6 +253,10 @@ def _remember_prompts(server_module: Any) -> None:
 
 def _load_drafter(provider: Any, mtp: Any, options: dict[str, Any]) -> Any:
     model_ref = str(provider.model_key[0]) if provider.model_key else ""
+    family = mtp.no_drafter(tool_calls.resolve_model_dir(model_ref))
+    if family:
+        print(f"Speculative decoding off: Dyno has no drafter for {family} models yet.", flush=True)
+        return None
     if options["mode"] in ("auto", "dflash"):
         drafter = _load_dflash(provider, mtp, model_ref, options)
         if drafter is not None or options["mode"] == "dflash":

@@ -11,6 +11,14 @@ public struct LocalModel: Sendable, Identifiable, Equatable, Hashable {
     /// Weight files its index lists that aren't on disk: a download that stopped part-way. It can't load.
     public var missingFiles: [String] = []
     public var isIncomplete: Bool { !missingFiles.isEmpty }
+    /// Its `model_type`, when the bundled runtime has no such architecture: it can't load until Dyno supports it.
+    public var unsupportedType: String? = nil
+    /// Why it can't be started, for a list row; nil when it can.
+    public var problem: String? {
+        if isIncomplete { return "incomplete download" }
+        if let unsupportedType { return "unsupported model type \(unsupportedType)" }
+        return nil
+    }
     /// A GGUF file rather than an MLX folder: `dyno serve` runs it with llama.cpp.
     public var isGGUF: Bool { path.lowercased().hasSuffix(".gguf") }
 
@@ -68,7 +76,8 @@ public enum ModelLibrary {
                     name: name,
                     sizeBytes: size,
                     source: label,
-                    missingFiles: missingWeights(in: directory)
+                    missingFiles: missingWeights(in: directory),
+                    unsupportedType: ModelSupport.unsupportedType(at: directory)
                 )
                 if found.count >= limit { break }
             }

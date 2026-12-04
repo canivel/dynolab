@@ -24,6 +24,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from . import models as models_registry
+
 WEIGHTS = ('.safetensors', '.npz', '.gguf')
 LAUNCH_PORTS = range(8970, 8980)
 
@@ -89,7 +91,7 @@ def downloaded(root=None):
         context = config.get('max_position_embeddings') or text.get('max_position_embeddings')
         out.append(dict(id=repo_of(folder), path=str(snapshot), bytes=sum(f.stat().st_size for f in files),
                         context=context if isinstance(context, int) else None, mlx='quantization' in config or 'mlx' in folder.name.lower(),
-                        format='mlx'))
+                        format='mlx', unsupported=models_registry.unsupported(snapshot)))
     return out
 
 
@@ -201,6 +203,7 @@ def models(argv):
     for m in found:
         context = f"{m['context'] // 1024}k" if m['context'] else '—'
         ports = ', '.join(f':{p}' for p in m['ports']) or ''
+        if m.get('unsupported'): ports = f"can't load: model type {m['unsupported']} isn't in this runtime"
         print(f"{m['id'][:width - 1]:<{width}}{size(m['bytes']):>9}{context:>9}  {ports}")
     return 0
 
@@ -343,6 +346,8 @@ def launch(argv):
         for m in matches: print(f"  {m['id']}", file=sys.stderr)
         return 2
     model = matches[0]
+    if model.get('unsupported'):
+        print(f"{model['id']}: {models_registry.unsupported_message(model['unsupported'])}", file=sys.stderr); return 1
 
     process, port, log = None, args.port, None
     if port is None:

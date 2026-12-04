@@ -132,8 +132,10 @@ def run(config, folder):
                 # A raw logit lens is available only with the matching final norm/head.
                 language_model = getattr(model, 'language_model', model)
                 core = getattr(language_model, 'model', None)
-                if hook == 'block_output' and core is not None and hasattr(core, 'norm'):
-                    normalized = core.norm(states)
+                # Qwen4 has no final norm: its mixer normalizes the hyper-connection streams and merges them.
+                readout = getattr(core, 'norm', None) or getattr(core, 'hyper_connection_mixer', None)
+                if hook == 'block_output' and readout is not None:
+                    normalized = readout(states)
                     if hasattr(language_model, 'lm_head'):
                         lens = language_model.lm_head(normalized)
                     elif hasattr(core, 'embed_tokens'):
