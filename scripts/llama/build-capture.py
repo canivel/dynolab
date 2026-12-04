@@ -18,6 +18,9 @@ applied = subprocess.run(["git", "apply", "--reverse", "--check", str(patch)], c
 if not applied:
     run("git", "apply", "--check", str(patch))
     run("git", "apply", str(patch))
-run(a.cmake, "-S", ".", "-B", a.build_dir, "-DGGML_RPC=ON", "-DLLAMA_BUILD_SERVER=ON", "-DCMAKE_BUILD_TYPE=Release", "-DOPENSSL_USE_STATIC_LIBS=TRUE")
+# No embedded web UI: Dyno never serves it, and the build would download it from a Hugging Face bucket that no longer
+# has this commit's version (the newer one it falls back to fails the pinned asset check).
+run(a.cmake, "-S", ".", "-B", a.build_dir, "-DGGML_RPC=ON", "-DLLAMA_BUILD_SERVER=ON", "-DCMAKE_BUILD_TYPE=Release", "-DOPENSSL_USE_STATIC_LIBS=TRUE",
+    "-DLLAMA_USE_PREBUILT_UI=OFF", "-DLLAMA_BUILD_UI=OFF")
 run(a.cmake, "--build", a.build_dir, "--target", "llama-server", "-j", "8")
 print(root / a.build_dir / "bin" / "llama-server")
