@@ -1660,7 +1660,7 @@ wheels = [
 
 [[package]]
 name = "mlx-dyno"
-version = "0.6.18"
+version = "0.6.19"
 source = { editable = "." }
 dependencies = [
     { name = "rich" },
