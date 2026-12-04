@@ -312,6 +312,10 @@ private struct NeuronSetupPanel: View {
         VStack(alignment: .leading, spacing: 4) {
             Picker("Hook", selection: draft.hook) { ForEach(NeuronDraft.hooks, id: \.self) { Text($0).tag($0) } }
             Text(Self.hookExplanation(draft.wrappedValue.hook)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if draft.wrappedValue.hook.hasPrefix("mlp_"), ModelSupport.isMixtureOfExperts(at: draft.wrappedValue.model) {
+                Text("This model's MLPs are mixtures of experts, which the MLP hooks can't read yet. Use attn_output or block_output.")
+                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

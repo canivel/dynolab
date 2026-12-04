@@ -246,7 +246,21 @@ def base_name(model_ref: str) -> Optional[str]:
     return match.group(1) if match else None
 
 
-def ships_mtp_head(model_dir: str | os.PathLike) -> bool:
+# Architectures Dyno serves but has no drafter for: the head and the rollback of their layers' state are not written.
+NO_DRAFTER = {"qwen4_moe": "Qwen4", "qwen4_exp": "Qwen3.8-Flash-Next"}
+
+
+def no_drafter(model_dir: str | os.PathLike | None) -> Optional[str]:
+    """The family name when this model is one Dyno can't draft for yet, else None."""
+    try:
+        return NO_DRAFTER.get(json.loads((Path(model_dir) / "config.json").read_text()).get("model_type"))
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def ships_mtp_head(model_dir: str | os.PathLike | None) -> bool:
+    if model_dir is None:
+        return False
     try:
         config = json.loads((Path(model_dir) / "config.json").read_text())
     except (OSError, ValueError):

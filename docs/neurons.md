@@ -33,7 +33,9 @@ Every neuron operation takes `hook`. The default for neuron work is `mlp_hidden`
 | `mlp_output` | `down_proj(mlp_hidden)` | Residual dimensions |
 | `attn_output` | The attention sublayer's output | Residual dimensions |
 
-A hook wraps the module and leaves the model otherwise unchanged. For the MLP hooks, Dyno checks on a real prompt that the wrapped MLP reproduces the original output (relative error under 1%) before any job runs, so a wrong activation function fails loudly. Mixture-of-experts and other MLP shapes are refused.
+A hook wraps the module and leaves the model otherwise unchanged. For the MLP hooks, Dyno checks on a real prompt that the wrapped MLP reproduces the original output (relative error under 1%) before any job runs, so a wrong activation function fails loudly. Mixture-of-experts MLPs (Qwen3 MoE, Qwen4) and other MLP shapes are refused: the Neurons form says so when the model is one, and the job isn't queued. Use `attn_output` or `block_output` on those models.
+
+In hybrid models (Qwen3.5 to Qwen4), `attn_output` reads the layer's attention sublayer, whichever kind it is: full attention or linear attention. In Qwen4, `block_output` is four residual streams side by side (hyper-connections), so its width is four times the hidden size; the result's `hook_details.streams` says how many.
 
 ## The fast path
 

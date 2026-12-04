@@ -83,6 +83,10 @@ if [ "$SLIM" -eq 0 ]; then
   uv pip install --quiet --no-deps \
       --python "$PWD/$RESOURCES/python/bin/python$PYTHON_VERSION" \
       --target "$PWD/$RESOURCES/pylib" "$HARNESS_SOURCE"
+  # The model types this runtime loads, so the app can say a downloaded model isn't supported before starting it.
+  PYTHONPATH="$PWD/$RESOURCES/pylib" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 \
+      "$PWD/$RESOURCES/python/bin/python$PYTHON_VERSION" -m dyno.models > "$RESOURCES/model-types.json"
+  grep -q '"qwen4_moe"' "$RESOURCES/model-types.json"
   find "$RESOURCES/pylib" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null || true
 fi
 

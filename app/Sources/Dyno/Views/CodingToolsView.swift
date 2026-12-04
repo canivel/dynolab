@@ -13,7 +13,7 @@ struct CodingToolsSection: View {
     @State private var copied: String?
     @ObservedObject private var setup = CommandLineSetup.shared
 
-    private var models: [LocalModel] { model.localModels.filter { !$0.isIncomplete } }
+    private var models: [LocalModel] { model.localModels.filter { $0.problem == nil } }
     private var modelName: String { chosen.isEmpty ? (model.selectedModel?.name ?? models.first?.name ?? "<model>") : chosen }
 
     var body: some View {

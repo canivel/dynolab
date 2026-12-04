@@ -210,7 +210,7 @@ Common fields for `POST /lab/v1/jobs`:
 | `model` | Required nonempty string | Hugging Face ID or local model directory |
 | `revision` | Optional revision string | Pin a model revision |
 | `layers` | `[0]`; 1–8 indices, each 0–255 | Zero-indexed layers; indices must exist in the model |
-| `hook` | `block_output` (default), `mlp_hidden`, `mlp_gate_pre`, `mlp_up`, `mlp_output`, `attn_output` | Where in each layer to read and intervene. MLP hooks need a gated MLP; the logit lens is for `block_output` only; pool experiments read block outputs only |
+| `hook` | `block_output` (default), `mlp_hidden`, `mlp_gate_pre`, `mlp_up`, `mlp_output`, `attn_output` | Where in each layer to read and intervene. MLP hooks need a gated MLP (not a mixture of experts, as in Qwen3 MoE and Qwen4); the logit lens is for `block_output` only; pool experiments read block outputs only. In Qwen4 a block output is its four hyper-connection streams, four times the hidden size wide (`hook_details.streams`) |
 | `prompt` | Required in practice for inspect/compare | Raw text, without chat template |
 | `response` | Optional, inspect only; development checkout | Teacher-forced replay of prompt plus response. Combined text must fit `max_input_tokens`; ambiguous token boundaries fail. Adds `response_capture` metadata and `response-representations.npz` with `layer_N_prompt_last`, `layer_N_prompt_mean`, `layer_N_response_mean`. Not a live generation trace. |
 | `max_input_tokens` | 256; range 1–1024 | Input token limit |

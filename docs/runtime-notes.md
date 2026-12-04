@@ -25,6 +25,17 @@ timing hooks inside the token stream and two endpoints.
 Hooking the token stream rather than the HTTP layer means streaming and
 non-streaming requests are measured identically.
 
+### Architectures newer than mlx-lm
+
+Dyno ships a fixed, reviewed mlx-lm. When a model family arrives before an mlx-lm release has it, Dyno carries the
+model code itself, in `dyno.models`, copied from mlx-lm's main branch with only the import paths changed. Qwen4
+(`qwen4_moe`) and Qwen3.8-Flash-Next (`qwen4_exp`) load this way; they need MLX 0.32.3 or newer. `mlx_lm.load` finds
+these modules through a finder that is consulted last, so an mlx-lm that has its own module for a type uses its own.
+
+`python -m dyno.models` prints every model type the runtime loads. The app reads that list (written into the bundle
+when it is built) to mark a downloaded model it can't load, and `dyno models`, `dyno launch` and the Lab's job
+validation use the same check.
+
 ### Tool calling for any model
 
 Some models ship a chat template that knows only system, user and assistant turns; abliterated and merged models

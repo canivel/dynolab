@@ -62,12 +62,25 @@ def validate_neurons(body):
     return body
 
 
+def _loadable(model, hook=None):
+    """Refuse, before a job is queued, a downloaded model whose architecture this runtime doesn't have, and an MLP hook
+    on a model whose MLPs are mixtures of experts."""
+    from .. import models
+    folder = models.model_dir(model)
+    kind = models.unsupported(folder)
+    if kind: raise ValueError(models.unsupported_message(kind))
+    if isinstance(hook, str) and hook.startswith('mlp_') and models.mixture_of_experts(folder):
+        raise ValueError(f"{hook} needs a gated MLP, and this model's MLPs are mixtures of experts (as in Qwen3 MoE and Qwen4), "
+                         'which are not supported yet. Use attn_output or block_output.')
+
+
 def validate(body):
     if not isinstance(body, dict) or body.get('operation') not in OPERATIONS:
         raise ValueError('operation must be one of ' + ', '.join(OPERATIONS))
     if body['operation'] in NEURON_OPERATIONS:
         if body['operation'] != 'autointerp' and (not isinstance(body.get('model'), str) or not body['model'].strip()):
             raise ValueError('Choose a local model directory or Hugging Face model ID')
+        if body['operation'] != 'autointerp': _loadable(body['model'], body.get('hook', 'mlp_hidden') if body['operation'] == 'capture' else None)
         return validate_neurons(body)
     from .neurons.hooks import HOOKS
     if body.get('hook', 'block_output') not in HOOKS:
@@ -76,6 +89,7 @@ def validate(body):
         raise ValueError('Pool experiments read block outputs only')
     if not isinstance(body.get('model'), str) or not body['model'].strip():
         raise ValueError('Choose a local model directory or Hugging Face model ID')
+    if body.get('backend') != 'pool': _loadable(body['model'], body.get('hook'))
     if 'response' in body and (body['operation'] != 'inspect' or not isinstance(body['response'], str) or not body['response'].strip()):
         raise ValueError('A nonempty response can only be captured with inspect')
     if not isinstance(body.get('layers', [0]), list) or not 1 <= len(body.get('layers', [0])) <= 8:

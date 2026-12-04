@@ -33,7 +33,7 @@ dyno launch claude --model qwen3.8-27b
 
 `--model` takes the model's full name (`lmstudio-community/Qwen3.8-27B-MLX-4bit`) or any part of it that matches only one model. Dyno tells you if a name matches several.
 
-`dyno models` lists GGUF files too: the ones you downloaded in **Models → GGUF** (in `~/.mlx-dyno/gguf`) and GGUF repositories in the Hugging Face cache, named by repository and file (`Qwen/Qwen3-0.6B-GGUF/Qwen3-0.6B-Q8_0.gguf`). `dyno launch` serves those with the llama.cpp build in the app, on the GPU, with the model's own context up to 65,536 tokens. Speculative decoding is for MLX models only.
+`dyno models` lists GGUF files too: the ones you downloaded in **Models → GGUF** (in `~/.mlx-dyno/gguf`) and GGUF repositories in the Hugging Face cache, named by repository and file (`Qwen/Qwen3-0.6B-GGUF/Qwen3-0.6B-Q8_0.gguf`). `dyno launch` serves those with the llama.cpp build in the app, on the GPU, with the model's own context up to 65,536 tokens. Speculative decoding is for MLX models only. A downloaded model that this runtime can't load (a speech or vision model, or a language model newer than this Dyno) is listed with the reason, and `dyno launch` refuses it; in `dyno models --json` it has `unsupported` set to its model type.
 
 `dyno launch` then:
 

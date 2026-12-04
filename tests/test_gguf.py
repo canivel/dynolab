@@ -165,6 +165,23 @@ class Arguments(unittest.TestCase):
 
 
 @unittest.skipIf(sys.platform == 'win32', 'the guard is for macOS')
+class LoadFailure(unittest.TestCase):
+    def test_the_cause_is_reported_not_the_last_line(self):
+        log = ["0.00.1 I llama_model_loader: loaded meta data",
+               "0.00.2 E llama_model_load: error loading model: error loading model vocabulary: unknown pre-tokenizer type: 'qwen4'",
+               "0.00.2 E llama_model_load_from_file_impl: failed to load model",
+               "0.00.3 E srv  llama_server: exiting due to model loading error"]
+        said = gguf.load_failure(log)
+        self.assertTrue(said.startswith("error loading model vocabulary: unknown pre-tokenizer type: 'qwen4'. This model is newer than the llama.cpp"))
+        self.assertIn('DYNO_LLAMA_SERVER', said)
+        # A cause that isn't about the model's age gets no such advice.
+        said = gguf.load_failure(["0.1 E llama_model_load: error loading model: unable to allocate Metal buffer", "0.2 E srv: exiting due to model loading error"])
+        self.assertEqual(said, 'unable to allocate Metal buffer')
+        self.assertEqual(gguf.load_failure(['starting', 'main: failed to bind port']), 'main: failed to bind port')
+        self.assertEqual(gguf.load_failure(['only this line']), 'only this line')
+        self.assertIsNone(gguf.load_failure([]))
+
+
 class Guard(unittest.TestCase):
     def test_llama_server_stops_when_dyno_does(self):
         parent = subprocess.Popen([sys.executable, '-c', 'import subprocess, sys, time\n'

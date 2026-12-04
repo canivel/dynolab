@@ -188,6 +188,7 @@ def create_server(port=8980):
         prompt/intervention/strengths for compare; examples with text/split/label
         for probes; examples with text/split and features/steps for SAE. Optional
         hook: block_output (default), mlp_hidden, mlp_gate_pre, mlp_up, mlp_output, attn_output.
+          Models whose MLPs are mixtures of experts (Qwen3 MoE, Qwen4) take block_output and attn_output only.
         This consumes memory/GPU and can slow serving. No server is stopped.
         Neuron-level jobs use check_neuron_job and start_neuron_job.
         """

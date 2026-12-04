@@ -24,7 +24,8 @@ dependencies = ["rich>=13.7"]
 
 [project.optional-dependencies]
 pool = ["zeroconf==0.151.3", "cryptography==50.0.1", "huggingface-hub>=0.36,<2"]
-serve = ["mlx-lm>=0.28"]
+# MLX 0.32.3 is the first with the MoE call Qwen4 needs (dyno.models).
+serve = ["mlx-lm>=0.28", "mlx>=0.32.3; platform_system == 'Darwin'"]
 mcp = ["mcp>=1.28,<2"]
 docs = ["markdown>=3.7,<4"]
 # Dependencies of the bundled dynolab-harness, so they are locked and hash-checked like the rest.

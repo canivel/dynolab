@@ -154,7 +154,7 @@ Probes report held-out accuracy, AUROC, Brier score and controls. Their weights 
 
 SAEs train a small ReLU/L1 autoencoder on final-token states. Examine held-out reconstruction error together with active/dead feature statistics. Numbered features have no validated semantic labels. Pretrained SAE import and steering with learned SAE features are not supported in this release. For an SAE trained on millions of tokens from a corpus, use `sae_train` ([Neurons](#neurons)).
 
-`inspect`, `compare`, `probe` and `sae` take `hook=`: `block_output` (the default), `mlp_hidden`, `mlp_gate_pre`, `mlp_up`, `mlp_output` or `attn_output`. For example, `lab.probe(model, examples, layers=[8], hook="mlp_hidden")` fits the probe on the MLP's neurons instead of the residual stream.
+`inspect`, `compare`, `probe` and `sae` take `hook=`: `block_output` (the default), `mlp_hidden`, `mlp_gate_pre`, `mlp_up`, `mlp_output` or `attn_output`. For example, `lab.probe(model, examples, layers=[8], hook="mlp_hidden")` fits the probe on the MLP's neurons instead of the residual stream. Models whose MLPs are mixtures of experts (Qwen3 MoE, Qwen4) take `block_output` and `attn_output` only.
 
 ## Method reference
 
