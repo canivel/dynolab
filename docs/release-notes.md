@@ -1,6 +1,6 @@
-# Dyno Lab 0.6.20
+# Dyno Lab 0.6.21
 
-Dyno Lab 0.6.20 runs Qwen4. Qwen4 models in MLX format load in Models, Chat, `dyno serve` and `dyno launch`, and the Lab reads and steers their activations. Dyno also tells you before you start a model, or queue a job on it, that it can't load it. (There is no 0.6.19 download: its build didn't complete, and 0.6.20 has the same changes.)
+Dyno Lab 0.6.21 runs Qwen4. Qwen4 models in MLX format load in Models, Chat, `dyno serve` and `dyno launch`, and the Lab reads and steers their activations. Dyno also tells you before you start a model, or queue a job on it, that it can't load it. (There are no 0.6.19 or 0.6.20 downloads: their builds didn't complete, and 0.6.21 has the same changes.)
 
 ## Models
 
