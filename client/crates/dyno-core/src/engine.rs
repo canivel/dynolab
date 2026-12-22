@@ -24,8 +24,8 @@ pub struct Engine {
 
 impl Engine {
     pub async fn connect(runtime: Option<&str>) -> Result<Engine> {
-        let docker = Docker::connect_with_defaults().context("Docker isn't reachable. Start Docker Desktop, then try again.")?;
-        let info = docker.info().await.context("Docker isn't answering. Start Docker Desktop, then try again.")?;
+        let docker = Docker::connect_with_defaults().context("Docker isn't reachable. Start Docker, then try again.")?;
+        let info = docker.info().await.context("Docker isn't answering. Start Docker, then try again.")?;
         let names: Vec<String> = info.runtimes.unwrap_or_default().into_keys().collect();
         let has_gvisor = names.iter().any(|n| n == "runsc");
         let runtime = match runtime {

@@ -1,9 +1,11 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# The command line builds without a window system; the app needs one.
+default-members = ["crates/dyno-core", "crates/dyno-cli"]
 
 [workspace.package]
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -19,15 +21,25 @@ clap = { version = "4", features = ["derive"] }
 ed25519-dalek = { version = "3", features = ["pkcs8", "pem", "rand_core"] }
 fancy-regex = "0.22"
 futures-util = "0.3"
+flate2 = "1"
 getrandom = "0.4"
 include_dir = "0.7"
 reqwest = { version = "0.13", features = ["json", "stream"] }
+nvml-wrapper = "0.13"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml_ng = "0.10"
 sha2 = "0.11"
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 tar = { version = "0.4", default-features = false }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "time", "io-util", "net", "sync", "signal", "fs"] }
+tauri = { version = "2", features = ["custom-protocol"] }
+tauri-build = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+trash = "5"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [profile.release]
 lto = "fat"

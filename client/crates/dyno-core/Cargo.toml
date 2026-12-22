@@ -16,12 +16,22 @@ chrono.workspace = true
 ed25519-dalek.workspace = true
 fancy-regex.workspace = true
 futures-util.workspace = true
+flate2.workspace = true
 getrandom.workspace = true
 include_dir.workspace = true
+nvml-wrapper.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true
 sha2.workspace = true
+sysinfo.workspace = true
 tar.workspace = true
 tokio.workspace = true
+zip.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

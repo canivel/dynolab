@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "The window can call the app's own commands and receive their events. File, dialog and opener access stay in Rust.",
+  "windows": ["main"],
+  "permissions": ["core:event:default", "core:webview:default"]
+}

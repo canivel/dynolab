@@ -1,6 +1,6 @@
 # Two clients, one lab
 
-Dyno Lab has a Mac app and, from this branch, a Rust client for Windows and then Linux. This is how both keep moving without breaking each other.
+Dyno Lab has a Mac app and, from this branch, a Rust client for Windows and Linux. This is how both keep moving without breaking each other.
 
 ## Where things live
 
@@ -9,7 +9,7 @@ Dyno Lab has a Mac app and, from this branch, a Rust client for Windows and then
 | Branch | `main` | `rust-client` |
 | Code | everything outside `client/` | `client/` and `.github/workflows/client.yml` only |
 | Version | `pyproject.toml` | `client/Cargo.toml` |
-| Tags | `v0.6.21` | `client-v0.1.0-preview.1` |
+| Tags | `v0.6.21` | `client-v0.1.0-preview.2` |
 | CI and releases | `ci.yml`, `release.yml` | `client.yml` |
 | Updates | Sparkle, from the latest release | downloaded by hand for now |
 
@@ -25,12 +25,12 @@ The Rust client can't drift unnoticed: `tools/conformance.py` labels test episod
 
 ## Milestones
 
-1. **Agent audits** (this preview). Command line, one machine per task, goose.
-2. **Same tests as the Mac.** Multi-machine environments (`t4` to `t7`), then teams of agents. Second and third agents. gVisor on Windows through its own WSL distribution.
-3. **The app.** A window over the same engine: set up, run, watch and read results. Installer, code signing and automatic updates.
-4. **Models.** Download and run GGUF models with llama.cpp on NVIDIA, AMD or CPU. Serve the same `/v1` API as the Mac.
-5. **GPU pool built in.** The client can share this computer's GPU with a pool, or lead one.
-6. **Linux release.** CI already builds and tests the engine on Linux at every step.
+1. **Agent audits.** Done in preview 1. Command line, one machine per task, goose.
+2. **The app, and models.** Done in preview 2, on Windows and Linux: Agents, Evals, Models, Discover, Chat and Performance over the same engine.
+3. **Same agent tests as the Mac.** Multi-machine environments (`t4` to `t7`), your own goals and rules, teams of agents, alerts. Second and third agents. gVisor on Windows through its own WSL distribution.
+4. **GPU pool built in (Pools).** The client can share this computer's GPU with a pool, or lead one.
+5. **Installer.** Code signing and automatic updates, separate from the Mac's.
+6. **The remaining screens.** Execution and Router first, since both only need the model server. Then Browser and the assistant. Lab last: it needs activation capture from llama.cpp.
 
 MLX features stay on the Mac. Studies, probes and activation capture come to the Rust client through llama.cpp, where it supports them.
 
@@ -39,6 +39,6 @@ MLX features stay on the Mac. Studies, probes and activation capture come to the
 It only shares a GPU with a Mac's pool. It is replaced, not extended:
 
 1. Now: security fixes only, and a note in its README pointing here.
-2. Milestone 5: the new client speaks the same pool protocol, so existing Macs connect without changes. Tested against a real Mac pool on this hardware.
+2. Milestone 4: the new client speaks the same pool protocol, so existing Macs connect without changes. Tested against a real Mac pool on this hardware.
 3. One release later: the Mac app's setup page offers the new client, and the new client can take over an existing pairing.
 4. Then the old repository is archived. The Mac app needs no separate GPU client, because every full client can join a pool.

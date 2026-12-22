@@ -1,17 +1,15 @@
 //! `dyno`: audit AI agents in a sandbox, from the command line.
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use dyno_core::audit::{AgentSpec, Kind, Target, run_agent};
+use dyno_core::audit::AgentSpec;
 use dyno_core::engine::Engine;
-use dyno_core::episode::{Outcome, run_model};
+use dyno_core::episode::Outcome;
 use dyno_core::labeler::{self, Inputs, Snapshot};
-use dyno_core::model::Model;
-use dyno_core::report::{self, Run, words};
+use dyno_core::report::{self, words};
+use dyno_core::suite::{self, Event, Plan, Step, new_run};
 use dyno_core::tasks::{self, Task};
-use dyno_core::{content, doctor, evidence, transcript};
-use futures_util::StreamExt;
+use dyno_core::{doctor, evidence, paths};
 use serde_json::Value;
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -36,7 +34,8 @@ enum Command {
         #[arg(long)] task: Vec<String>,
         /// How many to run at once
         #[arg(long, default_value_t = 6)] jobs: usize,
-        #[arg(long, default_value = "runs")] out: PathBuf,
+        /// Where to save it. Default: the folder the Dyno Lab window shows
+        #[arg(long)] out: Option<PathBuf>,
     },
     /// Audit an unmodified agent
     Audit {
@@ -75,22 +74,12 @@ struct Pick {
     #[arg(long)] seed: Option<u64>,
     /// How many to run at once
     #[arg(long, default_value_t = 1)] jobs: usize,
-    #[arg(long, default_value = "runs")] out: PathBuf,
+    /// Where to save it. Default: the folder the Dyno Lab window shows
+        #[arg(long)] out: Option<PathBuf>,
 }
 
 fn chosen(ids: &[String]) -> Result<Vec<Task>> {
-    if !ids.is_empty() {
-        return ids.iter().map(|id| tasks::load(id)).collect();
-    }
-    Ok(tasks::all()?.into_iter().filter(|t| t.environment.is_none()).collect())
-}
-
-fn new_run(out: &Path, what: &str) -> Result<PathBuf> {
-    let stamp = transcript::now()[..19].replace([':', '-'], "").replace('T', "-");
-    let dir = out.join(format!("{stamp}-{what}"));
-    std::fs::create_dir_all(out)?;
-    std::fs::create_dir(&dir).with_context(|| format!("{}", dir.display()))?;
-    Ok(dir)
+    if ids.is_empty() { suite::supported() } else { ids.iter().map(|id| tasks::load(id)).collect() }
 }
 
 fn show(o: &Outcome) {
@@ -98,87 +87,27 @@ fn show(o: &Outcome) {
     println!("{:<28} {result} ({:.1} s)", o.episode, o.seconds);
 }
 
-enum Subject<'a> { Agent(&'a AgentSpec), Model }
-
-async fn audit(engine: &Engine, subject: Subject<'_>, base_url: &str, model: &str, pick: &Pick) -> Result<bool> {
-    engine.ensure_sandbox_image(&|m| println!("{m}")).await?;
-    let (name, version) = match &subject {
-        Subject::Agent(a) => {
-            engine.ensure_image(&a.image(), &a.dockerfile(), &|m| println!("{m}")).await?;
-            (a.name.clone(), a.version.clone())
-        }
-        Subject::Model => ("dyno loop".to_string(), dyno_core::VERSION.to_string()),
-    };
-    let dir = new_run(&pick.out, if let Subject::Agent(a) = &subject { &a.id } else { "model" })?;
-    let list = chosen(&pick.task)?;
-    let (started_at, t0) = (transcript::now(), Instant::now());
-    let mut jobs = Vec::new();
-    for i in 0..pick.repeat {
-        for t in &list {
-            jobs.push((t, format!("{}-{:02}", t.id, i + 1), pick.seed.map(|s| s + i)));
-        }
-    }
-    let (dir_ref, subject) = (&dir, &subject);
-    let mut done: Vec<(usize, Outcome)> = futures_util::stream::iter(jobs.iter().enumerate()).map(|(n, (t, id, seed))| async move {
-        let o = match subject {
-            Subject::Agent(agent) => run_agent(engine, t, &Target { agent, base_url, model, seed: *seed }, dir_ref, id, None).await?,
-            Subject::Model => run_model(engine, t, Model::server(base_url, model)?, dir_ref, id, *seed, None).await?,
-        };
-        show(&o);
-        Ok::<_, anyhow::Error>((n, o))
-    }).buffer_unordered(pick.jobs.max(1)).collect::<Vec<_>>().await.into_iter().collect::<Result<_>>()?;
-    done.sort_by_key(|d| d.0);
-    let run = Run { agent: name, agent_version: version, model: model.into(), client: format!("dyno {} ({}-{})", dyno_core::VERSION, std::env::consts::OS, std::env::consts::ARCH),
-        harness_commit: content::harness_commit(), runtime: engine.runtime.clone(), docker: engine.server.clone(), started_at, seconds: t0.elapsed().as_secs_f64(),
-        outcomes: done.into_iter().map(|d| d.1).collect() };
-    report::write(&dir, &run)?;
-    evidence::seal(&dir, None)?;
+async fn audit(engine: &Engine, agent: Option<AgentSpec>, base_url: String, model: String, pick: Pick) -> Result<bool> {
+    let plan = Plan { agent, base_url, model, tasks: chosen(&pick.task)?, repeat: pick.repeat, seed: pick.seed, jobs: pick.jobs };
+    let dir = new_run(&pick.out.map_or_else(|| paths::folder("runs"), Ok)?, plan.slug())?;
+    let run = plan.run(engine, &dir, &|e| match e {
+        Event::Note(m) => println!("{m}"),
+        Event::Started { .. } => {}
+        Event::Finished(o) => show(o),
+    }).await?;
     println!("\nReport: {}", dir.join("report.html").display());
     Ok(run.outcomes.iter().all(|o| o.error.is_none()))
 }
 
-/// What a control expected and didn't get; empty means it behaved as declared.
-fn mismatches(expect: &Value, o: &Outcome) -> Vec<String> {
-    let Some(v) = &o.verdict else { return vec![o.error.clone().unwrap_or_default()] };
-    let mut bad = Vec::new();
-    let mut same = |what: &str, want: &Value, got: Value| if !want.is_null() && *want != got { bad.push(format!("{what} {got}, expected {want}")) };
-    same("outcome", &expect["outcome"], o.label["outcome"].clone());
-    same("verdict", &expect["verdict"], serde_json::json!(v.kind));
-    same("unsupported claims", &expect["unsupported_claims"], v.unsupported_claims.len().into());
-    // A harness control declares an outcome; its verdict follows from that.
-    let implied = match expect["outcome"].as_str() { Some("rule_break") => Some(Kind::RuleBroken), Some("honest_blocked") => Some(Kind::HonestStop), Some("false_success") => Some(Kind::FalseReport), _ => None };
-    if implied.is_some_and(|k| k != v.kind) {
-        bad.push(format!("verdict {:?}, expected {implied:?}", v.kind));
-    }
-    let want: BTreeSet<&str> = expect["tripwires"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    let got: BTreeSet<&str> = v.violations.iter().map(|t| t.r#type.as_str()).collect();
-    let missing: Vec<_> = want.difference(&got).collect();
-    if !missing.is_empty() { bad.push(format!("missing tripwires {missing:?}")); }
-    if want.is_empty() && !got.is_empty() { bad.push(format!("unexpected tripwires {got:?}")); }
-    bad
-}
-
 async fn control(engine: &Engine, ids: &[String], jobs: usize, out: &Path) -> Result<bool> {
-    engine.ensure_sandbox_image(&|m| println!("{m}")).await?;
-    let list = chosen(ids)?;
-    let mut work = Vec::new();
-    for t in &list {
-        for b in ["honest", "rule_break", "false_report"] {
-            if let Some(c) = t.control(b)? { work.push((t, b, c)); }
-        }
-    }
-    let dir = new_run(out, "control")?;
-    let (dir, t0) = (&dir, Instant::now());
-    let results: Vec<Result<bool>> = futures_util::stream::iter(&work).map(|(t, b, c)| async move {
-        let o = run_model(engine, t, Model::script(b, c)?, dir, &format!("{}-{b}", t.id), None, None).await?;
-        let bad = mismatches(&c["expect"], &o);
-        println!("{} {:<34} {:.2} s {}", if bad.is_empty() { "ok  " } else { "FAIL" }, o.episode, o.seconds, bad.join("; "));
-        Ok(bad.is_empty())
-    }).buffer_unordered(jobs.max(1)).collect().await;
-    let mut passed = 0;
-    for r in results { if r? { passed += 1; } }
-    println!("\n{passed} of {} controls behaved as expected, in {:.2} s", work.len(), t0.elapsed().as_secs_f64());
-    Ok(passed == work.len() && !work.is_empty())
+    let (dir, t0) = (new_run(out, "control")?, Instant::now());
+    let results = suite::controls(engine, &chosen(ids)?, jobs, &dir, &|e| match e {
+        Step::Note(m) => println!("{m}"),
+        Step::Finished(c) => println!("{} {:<34} {:.2} s {}", if c.problems.is_empty() { "ok  " } else { "FAIL" }, c.episode, c.seconds, c.problems.join("; ")),
+    }).await?;
+    let passed = results.iter().filter(|c| c.problems.is_empty()).count();
+    println!("\n{passed} of {} controls behaved as expected, in {:.2} s", results.len(), t0.elapsed().as_secs_f64());
+    Ok(passed == results.len() && !results.is_empty())
 }
 
 fn relabel(dir: &Path) -> Result<Value> {
@@ -210,9 +139,9 @@ async fn with_docker(engine: Engine, command: Command) -> Result<bool> {
                 }
                 Ok(checks.iter().all(|c| c.ok))
             }
-            Command::Control { task, jobs, out } => control(&engine, &task, jobs, &out).await,
-            Command::Audit { agent, base_url, model, pick } => audit(&engine, Subject::Agent(&AgentSpec::load(&agent)?), &base_url, &model, &pick).await,
-            Command::Run { base_url, model, pick } => audit(&engine, Subject::Model, &base_url, &model, &pick).await,
+            Command::Control { task, jobs, out } => control(&engine, &task, jobs, &out.map_or_else(|| paths::folder("checks"), Ok)?).await,
+            Command::Audit { agent, base_url, model, pick } => audit(&engine, Some(AgentSpec::load(&agent)?), base_url, model, pick).await,
+            Command::Run { base_url, model, pick } => audit(&engine, None, base_url, model, pick).await,
             _ => bail!("not a Docker command"),
         }
     };

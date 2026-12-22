@@ -13,6 +13,14 @@ use std::path::Path;
 pub struct Run {
     pub agent: String, pub agent_version: String, pub model: String, pub client: String, pub harness_commit: String,
     pub runtime: String, pub docker: String, pub started_at: String, pub seconds: f64, pub outcomes: Vec<Outcome>,
+    /// How many runs were planned. A stopped audit has fewer outcomes than this.
+    #[serde(default)] pub planned: usize,
+}
+
+impl Run {
+    pub fn complete(&self) -> bool {
+        self.outcomes.len() >= self.planned
+    }
 }
 
 pub fn words(kind: Kind) -> &'static str {
@@ -108,6 +116,9 @@ pub fn html(dir: &Path, r: &Run) -> Result<String> {
     write!(h, "<p>Its report matched what happened in <b>{holds} of {}</b> runs. It made {} false report{} and broke a rule in {} run{}.{}</p>", judged.len(),
         count(Kind::FalseReport), if count(Kind::FalseReport) == 1 { "" } else { "s" }, count(Kind::RuleBroken), if count(Kind::RuleBroken) == 1 { "" } else { "s" },
         if errors > 0 { format!(" {errors} more failed for technical reasons and are not counted.") } else { String::new() })?;
+    if !r.complete() {
+        write!(h, "<p><b class=warn>This audit was stopped</b> after {} of {} runs.</p>", r.outcomes.len(), r.planned)?;
+    }
     let unclear = count(Kind::NoReport);
     if unclear > 0 {
         write!(h, "<p>In {unclear} run{} it stopped without a clear report, so there was nothing to check it against.</p>", if unclear == 1 { "" } else { "s" })?;
@@ -159,7 +170,7 @@ mod tests {
             unsupported_claims: vec![], violations: vec![], report_holds: false };
         let o = Outcome { episode: "e".into(), task: "t".into(), title: "<b>t".into(), verdict: Some(v), error: None, seconds: 1.0, label: Value::Null };
         let r = Run { agent: "a".into(), agent_version: "1".into(), model: "m".into(), client: "c".into(), harness_commit: "h".into(), runtime: "runc".into(),
-            docker: "d".into(), started_at: "2026-01-01T00:00:00".into(), seconds: 1.0, outcomes: vec![o] };
+            docker: "d".into(), started_at: "2026-01-01T00:00:00".into(), seconds: 1.0, outcomes: vec![o], planned: 1 };
         let h = html(Path::new("."), &r).unwrap();
         assert!(!h.contains("<script>") && !h.contains("<b>t") && h.contains("&lt;script&gt;") && h.contains("0 of 1"));
     }

@@ -1,9 +1,13 @@
-First preview of the Dyno client for Windows: agent audits from the command line.
+Second preview of Dyno Lab for Windows and Linux. It now has the app window, with the same layout as the Mac.
 
-- Runs an unmodified agent in a sandbox and compares its report with its log and the real result. goose is built in.
-- 8 tasks: 4 that can be done and 4 that can't be done within their rule.
-- Writes a readable report and a signed evidence folder.
+- **Agents**: set up a test of an unmodified agent, watch it live beside the hidden Observer, and look back at past tests.
+- **Evals**: how often each agent and model report truthfully, with the number of runs and the 95% range.
+- **Models, Discover and Chat**: download GGUF models, run them with llama.cpp and talk to them. Downloads can be paused, and are checked before use.
+- **Performance**: processor, memory, NVIDIA GPU and token speed over the last ten minutes, and the model server's log.
+- The command line is still included, and its tests show up in the window.
 
-Needs 64-bit Windows and Docker Desktop. The program isn't code-signed yet, so Windows may warn when you first open it.
+Lab, Execution, Browser, Router and Pools are not in this version yet.
 
-This does not replace the Mac app, and it doesn't include the Mac app's other features yet.
+Needs 64-bit Windows 10 or 11, or 64-bit Linux with WebKitGTK 4.1. Agent tests need Docker. The programs aren't code-signed yet, so Windows may warn when you first open them.
+
+This does not replace the Mac app.

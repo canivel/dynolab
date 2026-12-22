@@ -4,6 +4,7 @@ use crate::engine::Engine;
 use crate::sandbox::{Exec, Options, Sandbox};
 use anyhow::Result;
 
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct Check { pub name: &'static str, pub ok: bool, pub detail: String }
 
 /// (name, command run as the agent, whether it should succeed)

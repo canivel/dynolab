@@ -1,4 +1,4 @@
-# The Rust client for Windows (then Linux). Lives on `rust-client`, separate from the Mac app's CI and releases.
+# The Rust client for Windows and Linux. Lives on `rust-client`, separate from the Mac app's CI and releases.
 name: Client
 on:
   push:
@@ -28,13 +28,43 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install "$RUST" --profile minimal --component clippy && rustup default "$RUST"
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev xvfb dbus-x11
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - name: The window opens and stays open
+        run: |
+          cargo build --locked -p dyno-app
+          timeout 20 xvfb-run -a dbus-run-session -- target/debug/dyno-lab || test $? = 124
       - name: Isolation, scripted controls and a full audit with a stand-in agent
         run: |
           cargo run --locked -- doctor
           cargo run --locked -- control
           cargo test --locked --test audit -- --ignored
+  linux-build:
+    name: Client build (Linux)
+    # The oldest supported Ubuntu, so the programs also run on newer systems.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev
+      - name: Build
+        run: |
+          cargo build --locked --release --workspace
+          target/release/dyno --version
+          VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
+          mkdir dist
+          tar -czf "dist/dyno-$VERSION-linux-x64.tar.gz" -C target/release dyno dyno-lab -C ../.. README.md -C .. LICENSE
+          (cd dist && sha256sum *.tar.gz > SHA256SUMS-linux)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: client-linux
+          path: client/dist/
+          if-no-files-found: error
+          retention-days: 14
   windows:
     name: Client tests and build (Windows)
     runs-on: windows-2022
@@ -50,14 +80,15 @@ jobs:
           test "$GITHUB_REF_NAME" = "client-v$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)"
           git merge-base --is-ancestor HEAD origin/rust-client
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
-      - run: cargo test --locked
+      - run: cargo test --locked --workspace
       - name: Build
         run: |
-          cargo build --locked --release
+          cargo build --locked --release --workspace
           target/release/dyno.exe --version
-          mkdir dist && cp target/release/dyno.exe README.md ../LICENSE dist/
+          target/release/dyno-lab.exe & sleep 15; kill -0 $! && kill $!
+          mkdir dist && cp target/release/dyno.exe target/release/dyno-lab.exe README.md ../LICENSE dist/
           VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
-          (cd dist && 7z a "dyno-$VERSION-windows-x64.zip" dyno.exe README.md LICENSE && rm dyno.exe README.md LICENSE && sha256sum *.zip > SHA256SUMS)
+          (cd dist && 7z a "dyno-$VERSION-windows-x64.zip" dyno.exe dyno-lab.exe README.md LICENSE && rm dyno.exe dyno-lab.exe README.md LICENSE && sha256sum *.zip > SHA256SUMS-windows)
           cp RELEASE-NOTES.md dist/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -68,7 +99,7 @@ jobs:
   draft:
     name: Attest and create a draft
     if: github.ref_type == 'tag'
-    needs: [linux, windows]
+    needs: [linux, linux-build, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -82,17 +113,20 @@ jobs:
       # This job never checks out the repository or runs the built client.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: client-windows
+          pattern: client-*
+          merge-multiple: true
           path: dist
-      - run: cd dist && sha256sum --check SHA256SUMS
+      - run: cd dist && cat SHA256SUMS-windows SHA256SUMS-linux > SHA256SUMS && sha256sum --check SHA256SUMS
       - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
-          subject-path: dist/*.zip
+          subject-path: |
+            dist/*.zip
+            dist/*.tar.gz
       - name: Create the draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           # Must stay a prerelease and never "latest": the Mac app updates from releases/latest.
-          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS --draft --prerelease --latest=false --verify-tag \
-            --title "Dyno client ${GITHUB_REF_NAME#client-v} for Windows (preview)" --notes-file dist/RELEASE-NOTES.md
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.tar.gz dist/SHA256SUMS --draft --prerelease --latest=false --verify-tag \
+            --title "Dyno Lab ${GITHUB_REF_NAME#client-v} for Windows and Linux (preview)" --notes-file dist/RELEASE-NOTES.md

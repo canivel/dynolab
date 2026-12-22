@@ -35,6 +35,11 @@ pub struct AgentSpec {
 pub struct ToolMap { pub matches: String, pub r#as: String, #[serde(default)] pub args: std::collections::BTreeMap<String, String> }
 
 impl AgentSpec {
+    /// The agents this client includes.
+    pub fn built_in() -> Result<Vec<AgentSpec>> {
+        content::AGENTS.files().filter_map(|f| f.path().file_stem()?.to_str()).map(AgentSpec::load).collect()
+    }
+
     pub fn load(id: &str) -> Result<AgentSpec> {
         let bytes = if Path::new(id).is_file() { std::fs::read(id)? } else {
             content::AGENTS.get_file(format!("{id}.yaml")).with_context(|| format!("no agent named {id}"))?.contents().to_vec()
