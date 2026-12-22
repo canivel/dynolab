@@ -1,0 +1,4 @@
+# Shared task files run inside Linux and are hashed: always LF, on every platform.
+* text=auto eol=lf
+*.gz binary
+*.png binary

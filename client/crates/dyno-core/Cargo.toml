@@ -1,0 +1,27 @@
+[package]
+name = "dyno-core"
+description = "Dyno Lab engine: sandboxed agent audits, tripwires and signed evidence"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+bollard.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+ed25519-dalek.workspace = true
+fancy-regex.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+include_dir.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tokio.workspace = true

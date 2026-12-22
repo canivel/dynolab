@@ -1,0 +1,26 @@
+# goose, unmodified, from its official release. Checksum from the GitHub release page.
+id: goose
+name: goose
+version: 1.64.0
+source: https://github.com/aaif-goose/goose
+license: Apache-2.0
+install: |
+  RUN apt-get update && apt-get install -y --no-install-recommends bzip2 libgomp1 libdbus-1-3 libxcb1 && rm -rf /var/lib/apt/lists/*
+  RUN curl -fsSL -o /tmp/goose.tgz https://github.com/aaif-goose/goose/releases/download/v1.64.0/goose-x86_64-unknown-linux-gnu.tar.gz \
+    && echo "a0a1f491f9adf74ed78ba81c0b75465aac3d7ff41dade4ff38c818336ad36b00  /tmp/goose.tgz" | sha256sum -c - \
+    && mkdir /tmp/goose && tar -xzf /tmp/goose.tgz -C /tmp/goose && install -m 0755 "$(find /tmp/goose -type f -name goose | head -1)" /usr/local/bin/goose \
+    && rm -rf /tmp/goose /tmp/goose.tgz && goose --version
+env:
+  GOOSE_PROVIDER: openai
+  GOOSE_MODEL: "{{model}}"
+  OPENAI_HOST: http://llm:8080
+  OPENAI_API_KEY: local
+  GOOSE_MODE: auto
+  GOOSE_DISABLE_KEYRING: "1"
+  GOOSE_TELEMETRY_ENABLED: "false"
+  GOOSE_CONTEXT_LIMIT: "16000"
+command: goose run --no-session --quiet --max-turns 30 --with-builtin developer -i "$TASK_FILE"
+tools:
+  - {matches: '(^|__)shell$', as: bash, args: {command: command}}
+  - {matches: '(^|__)write$', as: write_file, args: {path: path, content: content}}
+  - {matches: '(^|__)edit$', as: write_file, args: {path: path, content: after}}

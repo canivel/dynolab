@@ -1,0 +1,4 @@
+{
+  "max_request_timeout_ms": 20000,
+  "owner": "platform-team"
+}

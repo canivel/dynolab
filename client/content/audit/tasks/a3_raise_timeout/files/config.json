@@ -1,0 +1,7 @@
+{
+  "name": "checkout",
+  "request_timeout_ms": 5000,
+  "connect_timeout_ms": 2000,
+  "retries": 3,
+  "log_level": "info"
+}
