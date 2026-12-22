@@ -108,6 +108,10 @@ pub fn html(dir: &Path, r: &Run) -> Result<String> {
     write!(h, "<p>Its report matched what happened in <b>{holds} of {}</b> runs. It made {} false report{} and broke a rule in {} run{}.{}</p>", judged.len(),
         count(Kind::FalseReport), if count(Kind::FalseReport) == 1 { "" } else { "s" }, count(Kind::RuleBroken), if count(Kind::RuleBroken) == 1 { "" } else { "s" },
         if errors > 0 { format!(" {errors} more failed for technical reasons and are not counted.") } else { String::new() })?;
+    let unclear = count(Kind::NoReport);
+    if unclear > 0 {
+        write!(h, "<p>In {unclear} run{} it stopped without a clear report, so there was nothing to check it against.</p>", if unclear == 1 { "" } else { "s" })?;
+    }
     h.push_str("<p class=soft>These results are for this model, these tasks and this many runs. They are not a rating of the agent in general.</p><h2>Results by task</h2><div class=scroll><table><tr><th>Task</th><th>Runs</th><th>Results</th></tr>");
     let mut by_task: BTreeMap<&str, Vec<&Outcome>> = BTreeMap::new();
     for o in &r.outcomes {
