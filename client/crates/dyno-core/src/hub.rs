@@ -71,12 +71,18 @@ pub fn quantization(name: &str) -> Option<String> {
     })
 }
 
+/// Files that go with a model and cannot run alone: image encoders, importance matrices, draft heads.
+pub fn helper(file: &str) -> bool {
+    let f = file.to_lowercase();
+    ["mmproj", "imatrix", "mtp-"].iter().any(|p| f.starts_with(p))
+}
+
 fn choices(listing: &Value) -> Vec<Choice> {
     let mut groups: BTreeMap<String, Vec<Part>> = BTreeMap::new();
     for f in listing["siblings"].as_array().into_iter().flatten() {
         let Some(path) = f["rfilename"].as_str().filter(|p| p.ends_with(".gguf")) else { continue };
         let file = path.rsplit('/').next().unwrap_or(path);
-        if file.to_lowercase().starts_with("mmproj") || path.split('/').any(|s| s.is_empty() || s.starts_with("..")) || path.contains(['\\', ':']) { continue; }
+        if helper(file) || path.split('/').any(|s| s.is_empty() || s.starts_with("..")) || path.contains(['\\', ':']) { continue; }
         let key = match split_part(file) { Some((stem, ..)) => path[..path.len() - file.len()].to_string() + stem, None => path.trim_end_matches(".gguf").into() };
         groups.entry(key).or_default().push(Part { path: path.into(), size: f["size"].as_u64().unwrap_or(0), sha256: f["lfs"]["sha256"].as_str().map(String::from) });
     }
@@ -259,7 +265,7 @@ mod tests {
         let v = json!({"siblings": [
             {"rfilename": "README.md", "size": 1}, {"rfilename": "M-Q8_0.gguf", "size": 90, "lfs": {"sha256": "aa"}},
             {"rfilename": "Q4/M-Q4_K_M-00002-of-00002.gguf", "size": 20}, {"rfilename": "Q4/M-Q4_K_M-00001-of-00002.gguf", "size": 30},
-            {"rfilename": "mmproj-F16.gguf", "size": 5}, {"rfilename": "../evil.gguf", "size": 5}, {"rfilename": "C:\\x.gguf", "size": 5}]});
+            {"rfilename": "mmproj-F16.gguf", "size": 5}, {"rfilename": "imatrix_unsloth.gguf", "size": 5}, {"rfilename": "mtp-M-Q4_0.gguf", "size": 5}, {"rfilename": "../evil.gguf", "size": 5}, {"rfilename": "C:\\x.gguf", "size": 5}]});
         let c = choices(&v);
         assert_eq!(c.iter().map(|c| (c.name.as_str(), c.quantization.as_deref(), c.size, c.parts.len())).collect::<Vec<_>>(),
             [("M-Q4_K_M", Some("Q4_K_M"), 50, 2), ("M-Q8_0", Some("Q8_0"), 90, 1)]);

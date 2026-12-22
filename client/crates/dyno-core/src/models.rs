@@ -98,8 +98,8 @@ pub fn scan(extra: &[PathBuf]) -> Result<Vec<LocalModel>> {
     let mut out: Vec<LocalModel> = Vec::new();
     for path in files {
         let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        // Vision projectors aren't models by themselves, and a split model is listed once, by its first part.
-        if file.to_lowercase().starts_with("mmproj") { continue; }
+        // Helper files cannot run by themselves, and a split model is listed once, by its first part.
+        if crate::hub::helper(&file) { continue; }
         let split = split_part(&file);
         if split.is_some_and(|s| s.1 != 1) { continue; }
         let mut size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
