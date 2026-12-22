@@ -94,6 +94,16 @@ impl Engine {
         Ok(())
     }
 
+    /// Where the recorder listens so containers can reach it and nothing else can. Docker Desktop
+    /// forwards to loopback; on Linux, containers reach this machine at the default bridge's address.
+    pub async fn host_address(&self) -> Result<String> {
+        if !cfg!(target_os = "linux") {
+            return Ok("127.0.0.1".into());
+        }
+        let bridge = self.docker.inspect_network("bridge", None).await.context("reading Docker's default network")?;
+        bridge.ipam.and_then(|i| i.config).into_iter().flatten().find_map(|c| c.gateway).context("Docker's default network has no address")
+    }
+
     pub fn labels(&self) -> HashMap<String, String> {
         HashMap::from([(LABEL.to_string(), self.session.clone())])
     }

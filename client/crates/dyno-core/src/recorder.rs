@@ -4,7 +4,7 @@
 //! call the model makes is written to the transcript before the agent receives it, so the log
 //! doesn't depend on the agent's own account of what it did. Each episode has its own recorder
 //! on its own port, so traffic is never attributed to the wrong run.
-use crate::audit::AgentSpec;
+use crate::audit::{AgentSpec, Target};
 use crate::labeler::Action;
 use crate::tasks::{Secrets, Task};
 use crate::transcript::Transcript;
@@ -55,12 +55,12 @@ impl Drop for Recorder {
 }
 
 impl Recorder {
-    /// Listens on loopback only. `bind` changes that for Linux engines, whose containers can't reach loopback.
-    pub async fn start(upstream: &str, bind: &str, seed: Option<u64>, task: &Task, secrets: &Secrets, agent: &AgentSpec, transcript: Transcript, wire: &std::path::Path) -> Result<Recorder> {
+    /// `bind` comes from `Engine::host_address`, which only containers and this machine can reach.
+    pub async fn start(target: &Target<'_>, bind: &str, task: &Task, secrets: &Secrets, transcript: Transcript, wire: &std::path::Path) -> Result<Recorder> {
         let shared = Arc::new(Shared {
-            upstream: upstream.trim_end_matches('/').trim_end_matches("/v1").into(),
+            upstream: target.base_url.trim_end_matches('/').trim_end_matches("/v1").into(),
             client: reqwest::Client::builder().timeout(std::time::Duration::from_secs(1800)).build()?,
-            seed, task: task.clone(), secrets: secrets.clone(), agent: agent.clone(),
+            seed: target.seed, task: task.clone(), secrets: secrets.clone(), agent: target.agent.clone(),
             log: Mutex::new(Log { transcript, wire: std::fs::File::create_new(wire)?, step: 0, open: HashMap::new(), report: None,
                 errors: vec![], usage: BTreeMap::new(), local: BTreeSet::from(["llm".to_string()]) }),
         });

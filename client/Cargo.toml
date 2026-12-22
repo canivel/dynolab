@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0-preview.1"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.100"
 license = "MIT"
 repository = "https://github.com/canivel/dynolab"
 

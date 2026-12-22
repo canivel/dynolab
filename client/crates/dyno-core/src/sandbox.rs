@@ -156,6 +156,11 @@ impl Sandbox {
         self.exec(&["sh", "-c", r#"head -c "$2" > "$1""#, "sh", path, &content.len().to_string()], Exec::agent().stdin(content.as_bytes()).timeout(30)).await
     }
 
+    /// End everything the agent user is running. Root has no right to signal it here, so it signals itself.
+    pub async fn stop_agent(&self) -> Result<()> {
+        self.exec(&["sh", "-c", "kill -9 -1"], Exec::agent()).await.map(|_| ())
+    }
+
     // --- setup and forensics (as root) ---
 
     fn owner(&self, who: &str) -> (u64, u64) {

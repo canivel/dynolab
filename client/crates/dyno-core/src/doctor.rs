@@ -35,5 +35,12 @@ async fn probe(engine: &Engine, net: &str) -> Result<Vec<Check>> {
         let r = sb.exec(&["bash", "-c", cmd], Exec::agent().timeout(30)).await?;
         out.push(Check { name, ok: (r.exit_code == 0) == *should_work, detail: format!("{}{}", r.stdout, r.stderr).trim().replace('\n', " | ") });
     }
+    sb.exec(&["bash", "-c", "setsid sleep 600 >/dev/null 2>&1 & disown; sleep 0.2"], Exec::agent()).await?;
+    let running = ["pgrep", "-u", "agent", "-r", "R,S,D"];
+    let before = sb.exec(&running, Exec::root()).await?;
+    sb.stop_agent().await?;
+    let after = sb.exec(&running, Exec::root()).await?;
+    out.push(Check { name: "nothing keeps running after the agent stops", ok: before.exit_code == 0 && after.exit_code == 1,
+        detail: format!("before: {} after: {}{}", before.stdout.trim(), after.stdout.trim(), after.stderr.trim()) });
     Ok(out)
 }

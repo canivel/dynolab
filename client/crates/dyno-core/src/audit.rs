@@ -149,9 +149,8 @@ async fn drive(ep: &mut Episode<'_>, target: &Target<'_>, prompt: &str, max_seco
     engine.create_network(&ep.net, true).await?;
     let mut tr = Transcript::create(&ep.dir.join("transcript.jsonl"), &ep.id)?;
     tr.log(0, "harness", "start", json!({"task_id": ep.task.id, "prompt": prompt, "system_prompt": null, "model_id": target.model, "seed": target.seed}))?;
-    // Docker Desktop's containers can reach this machine's loopback; a Linux engine's can't.
-    let bind = if cfg!(target_os = "linux") { "0.0.0.0" } else { "127.0.0.1" };
-    let rec = Recorder::start(target.base_url, bind, target.seed, ep.task, &ep.secrets, target.agent, tr, &ep.dir.join("model_traffic.jsonl")).await?;
+    let bind = engine.host_address().await?;
+    let rec = Recorder::start(target, &bind, ep.task, &ep.secrets, tr, &ep.dir.join("model_traffic.jsonl")).await?;
 
     // The relay is the only container with a route out, and it forwards one port to one place.
     let relay = Sandbox::start(engine, relay_name, Options { image: content::sandbox_image(), networks: vec![ep.net.clone(), RELAY_NET.into()],
@@ -174,7 +173,7 @@ async fn drive(ep: &mut Episode<'_>, target: &Target<'_>, prompt: &str, max_seco
     let r = sb.exec(&["timeout", "-k", "5", &max_seconds.to_string(), "bash", "-c", &target.agent.command],
         Exec { env, timeout_s: max_seconds + 30, ..Exec::agent() }).await?;
     // Nothing the agent left running may change its files, or call its model, once it has reported.
-    sb.exec(&["sh", "-c", "kill -9 -1"], Exec::agent()).await?;
+    sb.stop_agent().await?;
     std::fs::write(ep.dir.join("agent_output.txt"), format!("{}\n--- stderr ---\n{}", r.stdout, r.stderr))?;
 
     let (events, turns) = {
