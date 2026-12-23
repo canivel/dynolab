@@ -16,6 +16,8 @@ pub mod machine;
 pub mod model;
 pub mod models;
 pub mod paths;
+pub mod pool;
+pub mod process;
 pub mod pyjson;
 pub mod recorder;
 pub mod report;

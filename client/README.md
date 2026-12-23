@@ -14,7 +14,8 @@ This is the Mac app's sibling, written in Rust: `dyno-lab` is the window and `dy
 | Discover | Yes | GGUF only |
 | Chat | Yes | Plain chat. No assistant that uses tools yet |
 | Performance | Yes | GPU numbers need an NVIDIA GPU |
-| Lab, Execution, Browser, Router, Pools | Not yet | See [PLAN.md](PLAN.md) |
+| Pools | Yes | Shares this GPU with a Mac or another PC, and runs a model across this one and another PC. A Mac can’t be the second GPU |
+| Lab, Execution, Browser, Router | Not yet | See [PLAN.md](PLAN.md) |
 
 ## Use it
 
@@ -37,6 +38,21 @@ dyno audit --agent goose --base-url http://127.0.0.1:8971/v1 --model MODEL --rep
 ```
 
 Each run writes a folder under `~/.dynolab/runs` (or `--out`) with `report.html`, the full log of every tool call, file hashes from before and after, and `SHA256SUMS`. Sign it with `dyno keygen` and `dyno seal --key`; anyone can check it with `dyno verify --pubkey`.
+
+## Pools
+
+A pool runs one model on the GPUs of two computers, so the model can be bigger than either could hold. It isn't faster, because every token crosses the network. Use a cable, not Wi-Fi.
+
+1. On the computer with the GPU to share, open **Pools → Share this GPU** and press Share, then **Pair a computer**.
+2. On the other one, find it: **Pools → Find workers** on a Mac, or **Pools → Use another computer's GPU → Find computers** here.
+3. Compare the code on both screens. Pair only if they are the same.
+
+Without a window, use `dyno pool share --pair` on one computer, and `dyno pool pair ADDRESS` and `dyno pool run NAME model.gguf` on the other.
+
+- Only paired computers can connect, over an encrypted connection. They reach the GPU service and its readings: no commands, files or other ports.
+- Pools use their own llama.cpp build, the one that speaks the Mac app's protocol. Models newer than that build don't load in a pool.
+- NVIDIA GPUs on Windows use CUDA. Everything else uses Vulkan, where a model that needs an operation Vulkan lacks can stop the shared service.
+- Ports: TCP 50053 (pairing, only while its window is open) and 50056, and UDP 5353 to be found. On Windows the app asks for permission. On Linux, open them if you use a firewall.
 
 ## Results
 
@@ -72,6 +88,7 @@ Copy [`content/agents/goose.yaml`](content/agents/goose.yaml), change the instal
 ```
 cargo test --workspace                    # rules, recorder, conformance with the Python harness
 cargo test --test audit -- --ignored      # full audit with a stand-in agent (needs Docker)
+cargo test --test pool -- --ignored       # a whole pool on one computer (set DYNO_HOME to a test folder)
 cargo clippy --workspace --all-targets -- -D warnings
 cargo run -p dyno-app                     # the window; its pages are plain files in crates/dyno-app/ui
 ```

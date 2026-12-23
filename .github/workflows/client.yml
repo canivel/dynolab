@@ -31,6 +31,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev xvfb dbus-x11
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
+      - name: A whole pool on one computer
+        run: DYNO_HOME="$RUNNER_TEMP/dyno-pool" cargo test --locked --test pool -- --ignored
       - name: The window opens and stays open
         run: |
           cargo build --locked -p dyno-app
@@ -81,6 +83,8 @@ jobs:
           git merge-base --is-ancestor HEAD origin/rust-client
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
       - run: cargo test --locked --workspace
+      - name: A whole pool on one computer
+        run: DYNO_HOME="$RUNNER_TEMP/dyno-pool" cargo test --locked --test pool -- --ignored
       - name: Build
         run: |
           cargo build --locked --release --workspace

@@ -1,95 +1,103 @@
 //! Runs GGUF models with llama.cpp's `llama-server`: getting it, starting it and stopping it.
 use crate::hub::{Downloads, Part};
 use crate::paths;
+use crate::process::{Log, busy, read_lines, tie};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
-const BUILD: &str = "b13604";
 pub const RUNTIME_ID: &str = "llama.cpp";
 /// A model with a longer context gets this much, unless asked otherwise: more would fill memory before the first request.
 const CONTEXT: u64 = 65536;
-const LOG_LINES: usize = 4000;
+/// An official llama.cpp build: its release, the folder it's kept in, and its archives with their sizes and checksums.
+#[derive(Debug)]
+pub struct Package { pub build: &'static str, pub folder: &'static str, pub files: &'static [(&'static str, u64, &'static str)] }
 
 /// The pinned build for this system. Vulkan runs on NVIDIA, AMD and Intel GPUs, and it includes the CPU version.
-fn package() -> Option<(&'static str, u64, &'static str)> {
+fn package() -> Option<&'static Package> {
     if cfg!(all(windows, target_arch = "x86_64")) {
-        Some(("llama-b13604-bin-win-vulkan-x64.zip", WINDOWS_SIZE, "9abf9b95fa803fb9f8a716b9460283511e4ac590310b72685f8b80932af94e27"))
+        Some(&Package { build: "b13604", folder: "llama-b13604", files: &[("llama-b13604-bin-win-vulkan-x64.zip", 31_132_407, "9abf9b95fa803fb9f8a716b9460283511e4ac590310b72685f8b80932af94e27")] })
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        Some(("llama-b13604-bin-ubuntu-vulkan-x64.tar.gz", LINUX_SIZE, "ca16e37f13ef9aa99fc2bfc5cddf6ff9fc69f0168c45d0fbb97624de1733b205"))
+        Some(&Package { build: "b13604", folder: "llama-b13604", files: &[("llama-b13604-bin-ubuntu-vulkan-x64.tar.gz", 29_464_858, "ca16e37f13ef9aa99fc2bfc5cddf6ff9fc69f0168c45d0fbb97624de1733b205")] })
     } else {
         None
     }
 }
-const WINDOWS_SIZE: u64 = 31132407;
-const LINUX_SIZE: u64 = 29464858;
-
-const PROGRAM: &str = if cfg!(windows) { "llama-server.exe" } else { "llama-server" };
-
-fn runtime_folder() -> Result<PathBuf> {
-    Ok(paths::root()?.join("runtimes").join(format!("llama-{BUILD}")))
-}
 
 /// `DYNO_LLAMA_SERVER` if set, otherwise the build this app installed.
 pub fn find() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("DYNO_LLAMA_SERVER").map(PathBuf::from).filter(|p| p.is_file()) {
-        return Some(p);
-    }
-    let dir = runtime_folder().ok()?;
-    let direct = dir.join(PROGRAM);
-    // The Linux archive has one folder inside it.
-    std::iter::once(direct).chain(std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path().join(PROGRAM))).find(|p| p.is_file())
+    std::env::var_os("DYNO_LLAMA_SERVER").map(PathBuf::from).filter(|p| p.is_file()).or_else(|| package()?.program("llama-server"))
 }
 
-/// Download, check and unpack the pinned build. Progress shows in the download list.
+/// Get the pinned build if it isn't here. Progress shows in the download list.
 pub async fn install(downloads: &Downloads) -> Result<PathBuf> {
     if let Some(p) = find() {
         return Ok(p);
     }
-    let (name, size, sha256) = package().context("This system needs its own llama.cpp. Set DYNO_LLAMA_SERVER to its llama-server.")?;
-    let archive = paths::folder("runtimes")?.join(name);
-    let url = format!("https://github.com/ggml-org/llama.cpp/releases/download/{BUILD}/{name}");
-    downloads.file(RUNTIME_ID, "llama.cpp", "Runs GGUF models", &url, archive.clone(), Part { path: name.into(), size, sha256: Some(sha256.into()) });
-    loop {
-        use crate::hub::Phase::*;
-        let d = downloads.get(RUNTIME_ID).context("The download was cancelled")?;
-        match d.phase {
-            Done => break,
-            Failed => bail!(d.error.unwrap_or_default()),
-            Paused => bail!("The download was paused"),
-            _ => tokio::time::sleep(Duration::from_millis(200)).await,
-        }
-    }
-    let dest = runtime_folder()?;
-    tokio::task::spawn_blocking(move || unpack(&archive, &dest)).await??;
-    downloads.remove(RUNTIME_ID);
+    let package = package().context("This system needs its own llama.cpp. Set DYNO_LLAMA_SERVER to its llama-server.")?;
+    package.install(downloads, RUNTIME_ID, "llama.cpp", "Runs GGUF models").await?;
     find().context("The llama.cpp package has no llama-server in it")
 }
 
-fn unpack(archive: &Path, dest: &Path) -> Result<()> {
+impl Package {
+    fn home(&self) -> Result<PathBuf> {
+        Ok(paths::root()?.join("runtimes").join(self.folder))
+    }
+
+    pub fn program(&self, name: &str) -> Option<PathBuf> {
+        let (dir, file) = (self.home().ok()?, format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        // The Linux archive has one folder inside it.
+        std::iter::once(dir.join(&file)).chain(std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path().join(&file))).find(|p| p.is_file())
+    }
+
+    /// Download, check and unpack. `id` names it in the download list.
+    pub async fn install(&self, downloads: &Downloads, id: &str, title: &str, detail: &str) -> Result<()> {
+        let folder = paths::folder("runtimes")?;
+        let files = self.files.iter().map(|(name, size, sha256)| (format!("https://github.com/ggml-org/llama.cpp/releases/download/{}/{name}", self.build), folder.join(name),
+            Part { path: (*name).into(), size: *size, sha256: Some((*sha256).into()) })).collect::<Vec<_>>();
+        let archives: Vec<PathBuf> = files.iter().map(|f| f.1.clone()).collect();
+        downloads.files(id, title, detail, files);
+        loop {
+            use crate::hub::Phase::*;
+            let d = downloads.get(id).context("The download was cancelled")?;
+            match d.phase {
+                Done => break,
+                Failed => bail!(d.error.unwrap_or_default()),
+                Paused => bail!("The download was paused"),
+                _ => tokio::time::sleep(Duration::from_millis(200)).await,
+            }
+        }
+        let home = self.home()?;
+        tokio::task::spawn_blocking(move || unpack(&archives, &home)).await??;
+        downloads.remove(id);
+        Ok(())
+    }
+}
+
+fn unpack(archives: &[PathBuf], dest: &Path) -> Result<()> {
     let tmp = dest.with_extension("new");
     if tmp.exists() {
         std::fs::remove_dir_all(&tmp)?;
     }
     std::fs::create_dir_all(&tmp)?;
-    let file = std::fs::File::open(archive)?;
-    // Both unpackers refuse entries that would land outside the folder.
-    if archive.extension().is_some_and(|e| e == "zip") {
-        zip::ZipArchive::new(file)?.extract(&tmp)?;
-    } else {
-        tar::Archive::new(flate2::read::GzDecoder::new(file)).unpack(&tmp)?;
+    for archive in archives {
+        let file = std::fs::File::open(archive)?;
+        // Both unpackers refuse entries that would land outside the folder.
+        if archive.extension().is_some_and(|e| e == "zip") {
+            zip::ZipArchive::new(file)?.extract(&tmp)?;
+        } else {
+            tar::Archive::new(flate2::read::GzDecoder::new(file)).unpack(&tmp)?;
+        }
     }
     if dest.exists() {
         std::fs::remove_dir_all(dest)?;
     }
     std::fs::rename(&tmp, dest)?;
-    std::fs::remove_file(archive)?;
+    for archive in archives { std::fs::remove_file(archive)?; }
     Ok(())
 }
 
@@ -166,7 +174,7 @@ fn stats(text: &str) -> Stats {
 }
 
 #[derive(Default)]
-struct Inner { status: Status, log: VecDeque<String>, logged: u64, run: u64, stop: Option<tokio::sync::oneshot::Sender<()>> }
+struct Inner { status: Status, log: Log, run: u64, stop: Option<tokio::sync::oneshot::Sender<()>> }
 
 /// At most one model runs at a time. It stops when this process does, even after a crash.
 #[derive(Clone, Default)]
@@ -183,15 +191,15 @@ impl Server {
 
     /// Log lines after number `from`, and the number to ask from next time.
     pub fn log(&self, from: u64) -> (u64, Vec<String>) {
-        self.with(|i| {
-            let first = i.logged - i.log.len() as u64;
-            let skip = from.saturating_sub(first) as usize;
-            (i.logged, i.log.iter().skip(if from > i.logged { 0 } else { skip }).cloned().collect())
-        })
+        self.with(|i| i.log.since(from))
     }
 
     pub async fn start(&self, model: &Path, options: &Options) -> Result<()> {
-        let program = find().context("llama.cpp isn't installed yet")?;
+        self.launch(tokio::process::Command::new(find().context("llama.cpp isn't installed yet")?), model, options).await
+    }
+
+    /// Start with `command`, which can add its own arguments: a pool uses another build.
+    pub async fn launch(&self, mut command: tokio::process::Command, model: &Path, options: &Options) -> Result<()> {
         ensure!(options.port >= 1024, "Choose a port from 1024 to 65535");
         self.stop().await;
         if busy(options.port) {
@@ -200,10 +208,9 @@ impl Server {
         let head = crate::models::header(&mut std::io::BufReader::new(std::fs::File::open(model).with_context(|| format!("{}", model.display()))?))?;
         let file = model.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let name = crate::models::split_part(&format!("{file}.gguf")).map_or(file.clone(), |s| s.0.to_string());
-        let mut command = tokio::process::Command::new(&program);
         command.args(options.arguments(model, &name, head.context)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
         tie::before(&mut command);
-        let mut child = command.spawn().with_context(|| format!("starting {}", program.display()))?;
+        let mut child = command.spawn().with_context(|| format!("starting {:?}", command.as_std().get_program()))?;
         let tied = tie::after(&child);
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let run = self.with(|i| {
@@ -216,15 +223,8 @@ impl Server {
         if let Err(e) = &tied {
             self.push(run, format!("dyno: this model may keep running if the app crashes: {e:#}"));
         }
-        for pipe in [child.stdout.take().map(|p| Box::new(p) as Box<dyn AsyncRead + Send + Unpin>), child.stderr.take().map(|p| Box::new(p) as _)].into_iter().flatten() {
-            let me = self.clone();
-            tokio::spawn(async move {
-                let mut lines = BufReader::new(pipe).split(b'\n');
-                while let Ok(Some(l)) = lines.next_segment().await {
-                    me.push(run, String::from_utf8_lossy(&l).trim_end().to_string());
-                }
-            });
-        }
+        let me = self.clone();
+        read_lines(&mut child, move |l| me.push(run, l));
         let me = self.clone();
         tokio::spawn(async move {
             let _tied = tied;
@@ -234,7 +234,7 @@ impl Server {
                 e = child.wait() => {
                     // Let the last log lines arrive: they say why.
                     tokio::time::sleep(Duration::from_millis(200)).await;
-                    let why = me.with(|i| failure(i.log.make_contiguous())).unwrap_or_else(|| e.map_or_else(|e| e.to_string(), |s| format!("llama-server ended with {s}")));
+                    let why = me.with(|i| failure(i.log.lines())).unwrap_or_else(|| e.map_or_else(|e| e.to_string(), |s| format!("llama-server ended with {s}")));
                     me.set(run, |s| { s.phase = Phase::Failed; s.error = Some(why); s.stats = Stats::default(); });
                 }
             }
@@ -243,11 +243,7 @@ impl Server {
     }
 
     fn push(&self, run: u64, line: String) {
-        self.with(|i| if i.run == run && !line.is_empty() {
-            if i.log.len() == LOG_LINES { i.log.pop_front(); }
-            i.log.push_back(line);
-            i.logged += 1;
-        });
+        self.with(|i| if i.run == run { i.log.push(line) });
     }
 
     fn set(&self, run: u64, f: impl FnOnce(&mut Status)) {
@@ -276,6 +272,13 @@ impl Server {
         }
     }
 
+    /// Stop, and say why: something it depends on is gone.
+    pub async fn fail(&self, why: String) {
+        let status = self.status();
+        self.stop().await;
+        self.with(|i| i.status = Status { phase: Phase::Failed, error: Some(why), stats: Stats::default(), ..status });
+    }
+
     /// Stop the model and wait until its port is free.
     pub async fn stop(&self) {
         let (stop, port) = self.with(|i| {
@@ -292,13 +295,6 @@ impl Server {
     }
 }
 
-/// Windows lets a second program listen on 127.0.0.1 when the first listens on every address, as
-/// Docker does, and would take its connections. So ask whether anything answers as well.
-fn busy(port: u16) -> bool {
-    let answers = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300)).is_ok();
-    answers || std::net::TcpListener::bind(("127.0.0.1", port)).is_err()
-}
-
 /// Why a model didn't load, from llama-server's log: the cause rather than the last line.
 fn failure(log: &[String]) -> Option<String> {
     let mark = "error loading model: ";
@@ -306,62 +302,6 @@ fn failure(log: &[String]) -> Option<String> {
         .or_else(|| log.iter().rev().find(|l| { let l = l.to_lowercase(); l.contains("error") || l.contains("failed") || l.contains("out of memory") }).cloned())?;
     let newer = ["unknown model architecture", "unknown pre-tokenizer", "wrong number of tensors", "missing tensor", "key not found in model"];
     Some(if newer.iter().any(|n| cause.contains(n)) { format!("{cause}. This model may be newer than the llama.cpp in this version of Dyno.") } else { cause })
-}
-
-/// Ties the model server's life to this process.
-#[cfg(windows)]
-mod tie {
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows_sys::Win32::System::JobObjects::*;
-
-    pub struct Job(HANDLE);
-    // A job handle can be used and closed from any thread.
-    unsafe impl Send for Job {}
-    unsafe impl Sync for Job {}
-    impl Drop for Job {
-        fn drop(&mut self) {
-            unsafe { CloseHandle(self.0) };
-        }
-    }
-
-    pub fn before(command: &mut tokio::process::Command) {
-        const NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(NO_WINDOW);
-    }
-
-    /// Windows ends every process in the job when its last handle closes, which happens however this process ends.
-    pub fn after(child: &tokio::process::Child) -> anyhow::Result<Job> {
-        let process = child.raw_handle().ok_or_else(|| anyhow::anyhow!("it already ended"))?;
-        unsafe {
-            let job = Job(CreateJobObjectW(std::ptr::null(), std::ptr::null()));
-            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            let set = SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, (&raw const limits).cast(), size_of_val(&limits) as u32);
-            if job.0.is_null() || set == 0 || AssignProcessToJobObject(job.0, process as HANDLE) == 0 {
-                return Err(std::io::Error::last_os_error().into());
-            }
-            Ok(job)
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-mod tie {
-    pub struct Job;
-
-    pub fn before(command: &mut tokio::process::Command) {
-        // The kernel stops it when the thread that started it ends; runtime threads last as long as the app.
-        unsafe { command.pre_exec(|| if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }) };
-    }
-
-    pub fn after(_: &tokio::process::Child) -> anyhow::Result<Job> { Ok(Job) }
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-mod tie {
-    pub struct Job;
-    pub fn before(_: &mut tokio::process::Command) {}
-    pub fn after(_: &tokio::process::Child) -> anyhow::Result<Job> { Ok(Job) }
 }
 
 /// The names of the models a server offers.
@@ -383,15 +323,6 @@ mod tests {
         assert!(a.contains("--host 127.0.0.1") && a.contains("--ctx-size 65536") && a.contains("--device none") && a.contains(r#"{"enable_thinking":false}"#), "{a}");
         let a = Options::default().arguments(Path::new("m.gguf"), "m", Some(40_960)).join(" ");
         assert!(!a.contains("--ctx-size") && !a.contains("--device") && !a.contains("kwargs"), "{a}");
-    }
-
-    #[test]
-    fn notices_a_port_used_on_every_address() {
-        let l = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        assert!(busy(port));
-        drop(l);
-        assert!(!busy(port));
     }
 
     #[test]

@@ -7,6 +7,10 @@ use dyno_core::hub::{Choice, Download, Downloads, Entry};
 use dyno_core::llama::{self, Options, Server};
 use dyno_core::machine::{Machine, Sample};
 use dyno_core::models::{self, LocalModel};
+use dyno_core::pool::lead::{self, Lead, Nearby};
+use dyno_core::pool::network::{self, Lan};
+use dyno_core::pool::share::Share;
+use dyno_core::pool::gear;
 use dyno_core::suite::{self, Event, Plan, Step, new_run};
 use dyno_core::{chat, doctor, evidence, hub, paths, report, tasks, transcript};
 use serde::{Deserialize, Serialize};
@@ -14,6 +18,7 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::future::Future;
 use std::io::{Read, Seek, SeekFrom};
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -49,7 +54,7 @@ const HISTORY: usize = 600;
 
 #[derive(Default)]
 struct App {
-    server: Server, downloads: Downloads,
+    server: Server, downloads: Downloads, share: Share, lead: Lead,
     latest: Mutex<Sample>, history: Mutex<(u64, VecDeque<Point>)>,
     live: Mutex<Live>, job: Mutex<Option<JoinHandle<()>>>, engine: Mutex<Option<Engine>>,
     chat: tokio::sync::Notify, starting: tokio::sync::Mutex<()>,
@@ -78,7 +83,8 @@ fn write_json(path: &Path, v: &impl Serialize) -> Result<()> {
 #[tauri::command]
 fn status(app: Shared) -> Value {
     json!({"version": dyno_core::VERSION, "os": std::env::consts::OS, "server": app.server.status(), "runtime": llama::find().is_some(),
-        "downloads": app.downloads.list(), "machine": *lock(&app.latest), "job": *lock(&app.live)})
+        "downloads": app.downloads.list(), "machine": *lock(&app.latest), "job": *lock(&app.live),
+        "pool": {"share": app.share.status(), "lead": app.lead.status()}})
 }
 
 /// Samples after number `from`, and the number to ask from next.
@@ -97,6 +103,7 @@ fn sample_forever(app: Arc<App>) {
         std::thread::sleep(Duration::from_millis(500));
         loop {
             let s = machine.sample();
+            app.share.observe(&s.gpus);
             let g = s.gpus.first();
             let point = Point { cpu: s.cpu_percent, memory: s.memory_used, gpu: g.map(|g| g.use_percent), gpu_memory: g.map(|g| g.memory_used),
                 watts: g.and_then(|g| g.watts), tokens: app.server.status().stats.tokens_per_second };
@@ -196,6 +203,98 @@ fn server_log(app: Shared, from: u64) -> Value {
 #[tauri::command]
 async fn served(base_url: String) -> Reply<Vec<String>> {
     Ok(llama::served(&base_url).await?)
+}
+
+// Pools
+
+/// What this computer can use: its networks, GPUs and paired computers. Asking Windows takes about a second.
+#[tauri::command]
+async fn pool_setup() -> Reply<Value> {
+    let (networks, cards) = spawn_blocking(|| (network::all(), gear::cards())).await?;
+    let access = network::access().await;
+    Ok(json!({"networks": networks?, "gpus": cards, "access": access.as_ref().ok(), "problem": access.as_ref().err().map(|e| format!("{e:#}")), "workers": lead::workers()?}))
+}
+
+/// The network with this address. On Windows it must be one the person marked as private.
+async fn private(address: Ipv4Addr) -> Result<Lan> {
+    let lan = network::at(address)?;
+    ensure!(lan.address.is_loopback() || network::access().await?.private.contains(&lan.index), "Windows treats {} as a public network. In Settings → Network & internet, set it to private first.", lan.name);
+    Ok(lan)
+}
+
+#[tauri::command]
+async fn pool_allow(network: Ipv4Addr) -> Reply<()> {
+    Ok(network::allow(&private(network).await?).await?)
+}
+
+#[tauri::command]
+async fn share_start(app: Shared<'_>, network: Ipv4Addr, gpu: String) -> Reply<()> {
+    Ok(app.share.start(private(network).await?, &gpu, &app.downloads).await?)
+}
+
+#[tauri::command]
+fn share_stop(app: Shared) {
+    if app.share.status().phase == llama::Phase::Starting {
+        app.downloads.remove(gear::RUNTIME_ID);
+    }
+    app.share.stop();
+}
+
+#[tauri::command]
+async fn share_pairing(app: Shared<'_>, open: bool) -> Reply<()> {
+    if open { app.share.open_window().await? } else { app.share.close_window() }
+    Ok(())
+}
+
+/// Whether the person saw the same code on both screens. `code` is the one they compared.
+#[tauri::command]
+fn pool_answer(app: Shared, sharing: bool, code: String, yes: bool) -> Reply<()> {
+    if sharing { app.share.answer(&code, yes)? } else { app.lead.answer(&code, yes)? }
+    Ok(())
+}
+
+#[tauri::command]
+async fn pool_forget(app: Shared<'_>, sharing: bool, id: String) -> Reply<()> {
+    if sharing {
+        return Ok(app.share.forget(&id)?);
+    }
+    if app.lead.status().worker.as_deref() == Some(&id) { app.lead.stop(&app.server).await; }
+    Ok(lead::forget(&id)?)
+}
+
+#[tauri::command]
+async fn pool_find(network: Ipv4Addr) -> Reply<Vec<Nearby>> {
+    Ok(lead::find(&private(network).await?).await?)
+}
+
+#[tauri::command]
+async fn pool_pair(app: Shared<'_>, network: Ipv4Addr, to: Nearby) -> Reply<()> {
+    app.lead.pair(&private(network).await?, &to).await?;
+    Ok(())
+}
+
+/// Run a model on both GPUs, or only check them when there is no `path`.
+#[tauri::command]
+async fn pool_start(app: Shared<'_>, worker: String, gpu: String, path: Option<PathBuf>, options: Options) -> Reply<()> {
+    let _one = app.starting.try_lock().map_err(|_| anyhow::anyhow!("A model is already being started"))?;
+    let model = match path {
+        Some(p) => {
+            let m = listed(&p).await?;
+            if let Some(why) = m.problem { return Err(anyhow::anyhow!("This model can't be started: {why}").into()); }
+            Some((m.path, m.size))
+        }
+        None => None,
+    };
+    Ok(app.lead.start(&app.server, &app.downloads, &worker, &gpu, model, &options).await?)
+}
+
+#[tauri::command]
+async fn pool_stop(app: Shared<'_>) -> Reply<()> {
+    if app.lead.status().phase == llama::Phase::Starting {
+        app.downloads.remove(gear::RUNTIME_ID);
+    }
+    app.lead.stop(&app.server).await;
+    Ok(())
 }
 
 // Discover
@@ -493,11 +592,15 @@ fn on_window(window: &tauri::Window, event: &WindowEvent) {
     let WindowEvent::CloseRequested { api, .. } = event else { return };
     let handle = window.app_handle().clone();
     let app = handle.state::<Arc<App>>().inner().clone();
-    if !lock(&app.live).running {
+    let (title, text) = if lock(&app.live).running {
+        ("Stop the test and quit?", "A test is running in the sandbox. Finished runs are kept; the current one is lost.")
+    } else if !app.share.status().connected.is_empty() {
+        ("Stop sharing and quit?", "Another computer is using this GPU. Its model stops if you quit.")
+    } else {
         return;
-    }
+    };
     api.prevent_close();
-    handle.dialog().message("A test is running in the sandbox. Finished runs are kept; the current one is lost.").title("Stop the test and quit?")
+    handle.dialog().message(text).title(title)
         .buttons(MessageDialogButtons::OkCancelCustom("Stop and quit".into(), "Keep running".into())).show(move |yes| if yes {
             spawn(async move {
                 stop_job(&app).await;
@@ -519,6 +622,7 @@ fn main() {
         .setup(move |_| { sample_forever(app); Ok(()) })
         .on_window_event(on_window)
         .invoke_handler(tauri::generate_handler![status, history, local_models, add_folder, remove_folder, delete_model, show_model, server_start, server_stop, server_log, served,
+            pool_setup, pool_allow, share_start, share_stop, share_pairing, pool_answer, pool_forget, pool_find, pool_pair, pool_start, pool_stop,
             hub_search, hub_files, download, download_control, open_repo, agents_setup, readiness, audit_start, check_isolation, check_controls, job_stop,
             runs, run, events, run_action, chat_send, chat_stop, chats, chat_save, chat_delete])
         .run(tauri::generate_context!())

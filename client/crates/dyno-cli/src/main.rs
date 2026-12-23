@@ -1,4 +1,6 @@
 //! `dyno`: audit AI agents in a sandbox, from the command line.
+mod pool;
+
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use dyno_core::audit::AgentSpec;
@@ -60,6 +62,9 @@ enum Command {
     Keygen { path: PathBuf },
     /// Hash every file in a run, and sign the list if a key is given
     Seal { run: PathBuf, #[arg(long)] key: Option<PathBuf> },
+    /// Run one model across this computer and another
+    #[command(subcommand)]
+    Pool(pool::Pool),
     /// Check that a sealed run hasn't changed
     Verify { run: PathBuf, #[arg(long)] pubkey: Option<PathBuf> },
 }
@@ -75,7 +80,7 @@ struct Pick {
     /// How many to run at once
     #[arg(long, default_value_t = 1)] jobs: usize,
     /// Where to save it. Default: the folder the Dyno Lab window shows
-        #[arg(long)] out: Option<PathBuf>,
+    #[arg(long)] out: Option<PathBuf>,
 }
 
 fn chosen(ids: &[String]) -> Result<Vec<Task>> {
@@ -174,6 +179,7 @@ async fn run(cli: Cli) -> Result<bool> {
             if problems.is_empty() { println!("Nothing has changed since it was sealed."); }
             return Ok(problems.is_empty());
         }
+        Command::Pool(p) => return pool::run(p).await,
         command => return with_docker(Engine::connect(cli.runtime.as_deref()).await?, command).await,
     }
     Ok(true)

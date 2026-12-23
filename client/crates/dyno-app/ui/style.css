@@ -80,3 +80,6 @@ details.card{display:block}details.card[open]>summary{margin-bottom:12px}summary
 .card>.seg{align-self:flex-start}.side>footer button{text-align:left}input.search{width:320px}
 [hidden]{display:none!important}
 .row>.badge{align-self:center}
+.box.code{font-size:19px;letter-spacing:.04em;line-height:1.6;text-align:center;font-weight:600}
+.part{display:grid;grid-template-columns:minmax(120px,220px) minmax(60px,1fr) 80px;gap:12px;align-items:center}
+.setup .field select{max-width:340px}

@@ -4,7 +4,7 @@ use serde::Serialize;
 use sysinfo::System;
 
 #[derive(Debug, Clone, Default, Serialize)]
-pub struct Gpu { pub name: String, pub use_percent: u32, pub memory_used: u64, pub memory_total: u64, pub watts: Option<f64>, pub watts_limit: Option<f64>, pub celsius: Option<u32> }
+pub struct Gpu { pub id: Option<String>, pub name: String, pub use_percent: u32, pub memory_used: u64, pub memory_total: u64, pub watts: Option<f64>, pub watts_limit: Option<f64>, pub celsius: Option<u32> }
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Sample { pub cpu: String, pub threads: usize, pub cpu_percent: f32, pub memory_used: u64, pub memory_total: u64, pub gpus: Vec<Gpu> }
@@ -22,7 +22,7 @@ impl Machine {
         let gpus = self.nvml.iter().flat_map(|n| (0..n.device_count().unwrap_or(0)).filter_map(|i| {
             let d = n.device_by_index(i).ok()?;
             let m = d.memory_info().ok()?;
-            Some(Gpu { name: d.name().unwrap_or_default(), use_percent: d.utilization_rates().map(|u| u.gpu).unwrap_or(0), memory_used: m.used, memory_total: m.total,
+            Some(Gpu { id: d.uuid().ok(), name: d.name().unwrap_or_default(), use_percent: d.utilization_rates().map(|u| u.gpu).unwrap_or(0), memory_used: m.used, memory_total: m.total,
                 watts: d.power_usage().ok().map(|w| f64::from(w) / 1000.0), watts_limit: d.enforced_power_limit().ok().map(|w| f64::from(w) / 1000.0),
                 celsius: d.temperature(TemperatureSensor::Gpu).ok() })
         })).collect();

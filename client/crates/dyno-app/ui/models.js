@@ -39,7 +39,7 @@ export function create() {
   function drawControls(s) {
     const m = chosen(), v = s?.server, mine = v && v.path === m?.path, busy = v?.phase === 'starting' && mine, on = v?.phase === 'running' && mine;
     const get = s?.downloads.find(d => d.id === 'llama.cpp');
-    const note = !m ? 'Pick a model on the left' : on ? `Running · OpenAI API on 127.0.0.1:${v.port}` + (v.load_seconds ? ` · loaded in ${v.load_seconds.toFixed(1)} s` : '') : busy ? 'Loading into memory…'
+    const note = !m ? 'Pick a model on the left' : on ? `Running${v.device === 'pool' ? ' across two computers' : ''} · OpenAI API on 127.0.0.1:${v.port}` + (v.load_seconds ? ` · loaded in ${v.load_seconds.toFixed(1)} s` : '') : busy ? 'Loading into memory…'
       : get ? `Getting llama.cpp · ${bytes(get.done)} of ${bytes(get.total)}` : v?.phase === 'failed' && mine ? v.error : m.problem ?? [bytes(m.size), m.architecture, m.context && `${m.context.toLocaleString()} token context`, 'ready to start'].filter(Boolean).join(' · ');
     fill(controls, [m, note, busy, on, !!get], () => h('div.row.top', {}, h('div.grow', {}, h('h2.cut', { title: m?.path }, m?.name ?? 'No model selected'), h('p.text', { class: v?.phase === 'failed' && mine ? 'warn' : 'soft' }, note)),
       m && [on ? h('button', { onclick: () => call('server_stop') }, 'Stop') : busy || get ? h('button', { onclick: () => call('server_stop') }, 'Cancel') : h('button.primary', { disabled: !!m.problem, onclick: () => start(m) }, 'Start'),

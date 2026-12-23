@@ -76,7 +76,7 @@ export const bin = () => state.status?.os === 'windows' ? 'the Recycle Bin' : 't
 export const running = () => state.status?.server.phase === 'running' ? { base: `http://127.0.0.1:${state.status.server.port}/v1`, model: state.status.server.model } : null;
 
 const loaders = { Agents: './agents.js', Evals: './evals.js', Lab: './later.js', Execution: './later.js', Models: './models.js', Discover: './discover.js',
-  Browser: './later.js', Router: './later.js', Pools: './later.js', Performance: './performance.js', Chat: './chat.js' };
+  Browser: './later.js', Router: './later.js', Pools: './pools.js', Performance: './performance.js', Chat: './chat.js' };
 const pages = {};
 let page, before = 'Agents';
 

@@ -136,8 +136,8 @@ impl Downloads {
         Ok(self.start(format!("{repo}/{}", choice.name), choice.name, repo.into(), Job { files }))
     }
 
-    pub fn file(&self, id: &str, title: &str, detail: &str, url: &str, to: PathBuf, part: Part) -> String {
-        self.start(id.into(), title.into(), detail.into(), Job { files: vec![(url.into(), to, part)] })
+    pub fn files(&self, id: &str, title: &str, detail: &str, files: Vec<(String, PathBuf, Part)>) -> String {
+        self.start(id.into(), title.into(), detail.into(), Job { files })
     }
 
     fn start(&self, id: String, title: String, detail: String, job: Job) -> String {
@@ -297,12 +297,12 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         };
         let part = |sum: &str| Part { path: "f".into(), size: 50_000, sha256: Some(sum.into()) };
-        d.file("a", "a", "", &url, dir.join("a"), part(&sum));
+        d.files("a", "a", "", vec![(url.clone(), dir.join("a"), part(&sum))]);
         assert_eq!(wait("a").await.phase, Phase::Failed);
         assert!(!dir.join("a").exists(), "an incomplete file never gets its final name");
         d.resume("a");
         assert_eq!((wait("a").await.phase, std::fs::read(dir.join("a")).unwrap() == data), (Phase::Done, true));
-        d.file("b", "b", "", &url, dir.join("b"), part("00"));
+        d.files("b", "b", "", vec![(url.clone(), dir.join("b"), part("00"))]);
         wait("b").await;
         d.resume("b");
         let b = wait("b").await;

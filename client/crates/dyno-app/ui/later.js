@@ -5,7 +5,6 @@ const WHAT = {
   Execution: ['Watch every request', 'See each request to a model as it runs: what was sent, its thinking, its answer and its tool calls.', 'For an agent test, Agents → Room & Observer already shows all of this.'],
   Browser: ['A browser agents can use', 'Let a model read and use web pages while you watch, within limits you choose.', null],
   Router: ['Send each request to the right model', 'Put several models behind one address and choose between them by rules.', null],
-  Pools: ['Share a model across computers', 'Join this computer’s GPU to others to run a model too big for one of them.', 'The separate GPU pool client for Windows does this today. It will be retired once this screen replaces it.'],
 };
 export function create(tab) {
   const [title, text, note] = WHAT[tab];
