@@ -137,6 +137,14 @@ enum ViewSnapshot {
                 ("downloaded-gguf", { AnyView(DiscoverView(model: model, library: true)) }, CGSize(width: 1100, height: 500))
             ]
         }
+        if arguments.contains("--qwen4-boost") {
+            guard let file = model.ggufModels.first(where: { Qwen4Boost.supports($0.name) }) else {
+                print("No Qwen4-35B-A3B GGUF found")
+                return 1
+            }
+            model.selectedModel = file.asModel
+            targets = [("qwen4-boost", { AnyView(MainWindow(model: model, initialTab: .run, modelFormat: "GGUF")) }, CGSize(width: 1200, height: 900))]
+        }
         if arguments.contains("--gguf-only") {
             targets = [("window-gguf", { AnyView(MainWindow(model: model, initialTab: .run, modelFormat: "GGUF")) }, CGSize(width: 1100, height: 820))]
         }

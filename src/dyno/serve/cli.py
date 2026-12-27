@@ -123,12 +123,14 @@ Mode (Dyno):
 
 Speculative decoding (Dyno):
   --speculative {auto,mtp,dflash,off}
-                                auto (default): draft with a downloaded DFlash2 draft model for the
-                                model, else its own MTP head, when decode concurrency is 1.
-                                Output is unchanged; generation is ~2-3.5x faster.
-  --mtp-head PATH               an extracted MTP head folder (default: ~/.cache/dyno/mtp,
+                                Qwen4-35B-A3B GGUF: auto uses embedded or cached MTP with up to
+                                3 draft tokens by default (--num-draft-tokens N).
+                                Select dflash for a downloaded DFlash2 GGUF.
+                                MLX: auto prefers a compatible DFlash2 model, then MTP.
+                                Boost requires decode concurrency 1.
+  --mtp-head PATH               a Qwen4 MTP GGUF file or an MLX MTP folder (default: ~/.cache/dyno/mtp,
                                 taken from a local full checkpoint or downloaded once, ~0.85 GB)
-  --dflash-drafter PATH         a DFlash2 draft model folder (default: z-lab/<model>-DFlash2 in the
+  --dflash-drafter PATH         a Qwen4 DFlash2 GGUF file or an MLX folder (default: z-lab/<model>-DFlash2 in the
                                 Hugging Face cache; get it with `dyno pull z-lab/Qwen3.8-27B-DFlash2`)
 """
 

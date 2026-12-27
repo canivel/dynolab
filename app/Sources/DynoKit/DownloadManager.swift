@@ -128,10 +128,11 @@ public final class DownloadManager: @unchecked Sendable {
         }
     }
 
-    public func download(_ repo: String, filename: String? = nil) {
+    public func download(_ repo: String, filename: String? = nil, revision: String? = nil) {
         let repository = filename.map { repo + "/" + $0 } ?? repo
         var args = ["pull", repo, "--json"]
         if let filename { args += ["--filename", filename] }
+        if let revision { args += ["--revision", revision] }
         guard !isDownloading(repository) else { return }
         guard let invocation = Runtime.invocation(for: args) else {
             publish(Progress(repository: repository, isFinished: true,

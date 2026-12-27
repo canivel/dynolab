@@ -137,9 +137,13 @@ struct ServerLogsView: View {
         var parts = [":\(entry?.port.map(String.init) ?? "?")", name]
         if let mode = stats["mode"] as? String { parts.append(mode == "serve" ? "Serve only" : "Research") }
         if stats["web_access"] as? Bool == true { parts.append("web access") }
-        let speculative = (stats["speculative"] as? [String: Any])?["mode"] as? String
+        let draft = stats["speculative"] as? [String: Any]
+        let speculative = draft?["mode"] as? String
         parts.append(speculative == "dflash" ? "speculative decoding: DFlash2 draft model"
                      : speculative == "mtp" ? "speculative decoding: MTP head" : "no speculative decoding yet")
+        if let total = draft?["drafted_tokens"] as? Int, total > 0, let accepted = draft?["accepted_tokens"] as? Int {
+            parts.append("\(accepted)/\(total) draft tokens accepted")
+        }
         return parts.joined(separator: " · ")
     }
 

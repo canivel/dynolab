@@ -25,6 +25,10 @@ final class MonitorModel {
     private(set) var localModels: [LocalModel] = []
     /// Drafters (by repository) downloaded where `dyno serve` looks for them.
     private(set) var readyDrafters: Set<String> = []
+    private(set) var qwen4Drafts: [Qwen4Boost: String] = [:]
+    var qwen4Boost = Qwen4Boost(rawValue: UserDefaults.standard.string(forKey: "qwen4GGUFBoost") ?? "") ?? .mtp {
+        didSet { UserDefaults.standard.set(qwen4Boost.rawValue, forKey: "qwen4GGUFBoost") }
+    }
     private(set) var ggufModels: [LocalGGUF] = []
     /// Each model Dyno serves has its own server, so several can run at once (by model folder).
     private(set) var serverStates: [String: ServerController.State] = [:]
@@ -331,6 +335,9 @@ final class MonitorModel {
     func download(_ model: CatalogModel) { downloader.download(model.id) }
     func downloadDrafter(_ drafter: DynoBoost.Drafter) { downloader.download(drafter.repository) }
     func cancelDownload(_ model: CatalogModel) { downloader.cancel(model.id) }
+    func downloadBoost(_ filename: String) {
+        downloader.download(Qwen4Boost.repository, filename: filename, revision: Qwen4Boost.revision)
+    }
     func downloadGGUF(repository: String, filename: String) { downloader.download(repository, filename: filename) }
     func pauseDownload(_ identifier: String) { downloader.pause(identifier) }
     func continueDownload(_ identifier: String) { downloader.resume(identifier) }
@@ -373,12 +380,14 @@ final class MonitorModel {
         let folders = modelFolders
         Task.detached(priority: .utility) {
             let found = ModelLibrary.scan(extraPaths: folders)
-            let gguf = GGUFModels.scan()
+            let gguf = GGUFModels.scan(extraPaths: folders)
+            let qwen4Drafts = Qwen4Boost.drafts()
             let drafters = Set(DynoBoost.drafters.filter { DynoBoost.downloadedDrafter($0) != nil }.map(\.repository))
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.localModels = found
                 self.ggufModels = gguf
+                self.qwen4Drafts = qwen4Drafts
                 self.readyDrafters = drafters
                 let selected = self.selectedModel
                 if selected == nil || !(found.contains { $0.id == selected?.id } || gguf.contains { $0.path == selected?.path }) {
@@ -473,9 +482,22 @@ final class MonitorModel {
         guard let port = freePort(from: first) else {
             serverActionError = "No free port from \(first). Choose another start port."; return
         }
+        var arguments = launchOptions.arguments
+        if model.isGGUF && Qwen4Boost.supports(model.path) {
+            let draft = qwen4Drafts[qwen4Boost]
+            if qwen4Boost != .off && launchOptions.decodeConcurrency != 1 {
+                serverActionError = "Set decode concurrency to 1 or turn Dyno Boost off."
+                return
+            }
+            if (qwen4Boost == .dflashQ4 || qwen4Boost == .dflashQ8) && draft == nil {
+                serverActionError = "Download the selected DFlash2 draft file or choose MTP or Off."
+                return
+            }
+            arguments += qwen4Boost.arguments(draft: draft)
+        }
         controller(for: model.path).start(
             model: model, port: port,
-            extraArguments: launchOptions.arguments + (serverUse == "serve" ? ["--mode", "serve"] : []) + (serverWebAccess ? ["--web"] : []) + (thinkingMode == "default" ? [] : ["--chat-template-args", thinkingMode == "on" ? "{\"enable_thinking\":true}" : "{\"enable_thinking\":false}"])
+            extraArguments: arguments + (serverUse == "serve" ? ["--mode", "serve"] : []) + (serverWebAccess ? ["--web"] : []) + (thinkingMode == "default" ? [] : ["--chat-template-args", thinkingMode == "on" ? "{\"enable_thinking\":true}" : "{\"enable_thinking\":false}"])
         )
     }
 

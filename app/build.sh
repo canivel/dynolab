@@ -99,6 +99,13 @@ if [ -n "${DYNO_POOL_RUNTIME_DIR:-}" ]; then
   python3 Tools/relocate-runtime.py "$RESOURCES/pool-runtime"
 fi
 
+# The single-Mac Qwen4 server supports DFlash2 without changing the RPC/capture protocol.
+if [ -n "${DYNO_BOOST_RUNTIME_DIR:-}" ]; then
+  "$DYNO_BOOST_RUNTIME_DIR/llama-server" --version 2>&1 | grep -q 'ce8635e'
+  ditto "$DYNO_BOOST_RUNTIME_DIR" "$RESOURCES/boost-runtime"
+  python3 Tools/relocate-runtime.py "$RESOURCES/boost-runtime"
+fi
+
 # Shell entry point for MCP clients; resolves paths after the app is relocated.
 cat > "$RESOURCES/dyno-cli" <<'CLI'
 #!/bin/sh
@@ -146,6 +153,9 @@ SPARKLE_PUBLIC_KEY=$(tr -d '\r\n' < sparkle-public-key.txt)
 
 echo "==> Signing"
 ./sign-app.sh "$APP"
+if [ -x "$RESOURCES/boost-runtime/llama-server" ]; then
+  "$RESOURCES/boost-runtime/llama-server" --version 2>&1 | grep -q 'ce8635e'
+fi
 if [ -x "$RESOURCES/pool-runtime/llama-server" ]; then
   "$RESOURCES/pool-runtime/llama-server" --version 2>&1 | grep -q '5bda51b'
 fi

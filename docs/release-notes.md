@@ -1,3 +1,24 @@
+# Dyno Lab 0.6.22
+
+Dyno Boost now runs Qwen4-35B-A3B GGUF on Apple silicon. By default it uses multi-token prediction (MTP) to propose up to three tokens at a time. The main model checks those tokens together.
+
+## Using Dyno Boost
+
+- In **Models → GGUF**, choose Qwen4-35B-A3B and set decode concurrency to one. Choose **MTP**, **DFlash2 Q4**, **DFlash2 Q8** or **Off** before starting the model. Dyno remembers the setting for Qwen4 GGUF.
+- Dyno uses the built-in MTP head or a compatible local head. If neither is available, the model runs with ordinary decoding. The model panel lets you download the head or a DFlash2 draft file.
+- For split GGUF models, put all the parts in one folder and choose **Add folder**. Dyno lists the complete model once.
+- **Performance → Logs** shows the active method and how many draft tokens the model accepted. From the CLI, use `--speculative dflash` to select DFlash2 or `--speculative off` for ordinary decoding.
+
+Speed depends on the prompt. In our [five-prompt test](docs/faster-generation.md) on an M5 Max, the sum of median request times fell from 14.24 seconds to 11.80 seconds with MTP. The longest prompt took 6.16 seconds with MTP and 5.79 seconds with drafting off. Use **Off** for exact output comparisons.
+
+This update applies to local GGUF generation. Lab activation capture on this Mac still uses MLX.
+
+## Bundled dependencies
+
+The app now includes certifi 2026.10.18, PyJWT 2.14.0 and semver 3.1.3.
+
+---
+
 # Dyno Lab 0.6.21
 
 Dyno Lab 0.6.21 runs Qwen4. Qwen4 models in MLX format load in Models, Chat, `dyno serve` and `dyno launch`, and the Lab reads and steers their activations. Dyno also tells you before you start a model, or queue a job on it, that it can't load it. (There are no 0.6.19 or 0.6.20 downloads: their builds didn't complete, and 0.6.21 has the same changes.)

@@ -165,6 +165,13 @@ cd dynolab
 open app/build/Dyno.app
 ```
 
+To include the same Qwen4 GGUF server as the release build, install CMake and Homebrew OpenSSL 3 and run these commands from the repository root.
+
+```bash
+./scripts/llama/build-boost.sh "$PWD/app/build/boost-src"
+DYNO_BOOST_RUNTIME_DIR="$PWD/app/build/boost-src/build-dyno/bin" ./app/build.sh
+```
+
 The full build bundles Python and MLX. Use `./app/build.sh --slim` for native UI iteration. Local builds default to ad-hoc signing; see the [maintainer handbook](docs/maintaining.md) for Developer ID signing, notarization and release credentials.
 
 ```bash
