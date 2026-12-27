@@ -13,6 +13,10 @@ Speed depends on the prompt. In our [five-prompt test](docs/faster-generation.md
 
 This update applies to local GGUF generation. Lab activation capture on this Mac still uses MLX.
 
+## Bundled dependencies
+
+The app now includes certifi 2026.10.18, PyJWT 2.14.0 and semver 3.1.3.
+
 ---
 
 # Dyno Lab 0.6.21
