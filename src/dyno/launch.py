@@ -95,7 +95,17 @@ def downloaded(root=None):
     return out
 
 
-SPLIT = re.compile(r'-\d{5}-of-\d{5}\.gguf$', re.I)
+SPLIT = re.compile(r'-(\d{5})-of-(\d{5})\.gguf$', re.I)
+
+
+def gguf_parts(file):
+    """Only the first part of a complete split GGUF is a launch target."""
+    split = SPLIT.search(file.name)
+    if not split: return [file]
+    count = int(split[2])
+    if split[1] != '00001' or not 1 <= count <= 1024: return []
+    return [file.with_name(file.name[:split.start(1)] + f'{n:05d}' + file.name[split.end(1):])
+            for n in range(1, count + 1)]
 
 
 def gguf_root():
@@ -104,19 +114,25 @@ def gguf_root():
 
 def gguf_downloaded(roots=None):
     """GGUF files Dyno can serve (`dyno serve --model file.gguf`): in ~/.mlx-dyno/gguf, where the app downloads them,
-    and in the hub cache. Named by their repository when that is known; parts of a split file are left out."""
+    and in the hub cache. Named by their repository when that is known; split files appear once."""
     from .serve.gguf import CONTEXT, metadata
+    from .serve.gguf_boost import is_draft
     out, seen = [], set()
     for root in roots or (gguf_root(), hub()):
         root = Path(root)
         if not root.is_dir(): continue
         for file in sorted(root.rglob('*.gguf')):
-            if SPLIT.search(file.name) or any(part.startswith('.') for part in file.relative_to(root).parts): continue
+            if is_draft(file) or any(part.startswith('.') for part in file.relative_to(root).parts): continue
+            parts = gguf_parts(file)
+            if not parts: continue
             real = file.resolve()
             if real in seen or not real.is_file(): continue
             try:
-                with open(real, 'rb') as f:
-                    if f.read(4) != b'GGUF': continue
+                size = 0
+                for part in parts:
+                    with part.open('rb') as stream:
+                        if stream.read(4) != b'GGUF': raise ValueError('Invalid GGUF shard')
+                    size += part.stat().st_size
                 header = metadata(str(real))
             except (OSError, ValueError):
                 continue
@@ -132,7 +148,7 @@ def gguf_downloaded(roots=None):
             # Served with the model's own context, up to CONTEXT (see dyno.serve.gguf).
             context = header.get('context_length')
             context = context if isinstance(context, int) and 0 < context <= CONTEXT else CONTEXT
-            out.append(dict(id=f'{repository}/{file.name}' if repository else file.name, path=str(file), bytes=real.stat().st_size,
+            out.append(dict(id=f'{repository}/{file.name}' if repository else file.name, path=str(file), bytes=size,
                             context=context, mlx=False, format='gguf'))
     return out
 
@@ -258,6 +274,10 @@ def speed_report(port, log=None):
     mode = stats.get('mode') or 'research'
     drafter = (stats.get('speculative') or {}).get('mode')
     lines = []
+    path = (stats.get('model') or {}).get('path') or ''
+    if path.lower().endswith('.gguf'):
+        name = {'dflash': 'DFlash2', 'mtp': 'MTP'}.get(drafter, 'off')
+        return [f'Dyno Boost: {name}.']
     if not (stats.get('model') or {}).get('loaded_at'):
         pass  # the drafter is chosen when the model loads, on the first request
     elif drafter:
@@ -379,8 +399,7 @@ def launch(argv):
     previous = {s: signal.signal(s, h) for s, h in ((signal.SIGINT, signal.SIG_IGN), (signal.SIGHUP, stopped), (signal.SIGTERM, stopped))}
     if args.thinking and not process:
         print(f'--thinking applies to a server this command starts; the one on :{port} keeps its own setting.', file=sys.stderr)
-    # llama.cpp has no draft model here, so the speculative-decoding advice doesn't apply.
-    for line in ([] if model.get('format') == 'gguf' else speed_report(port, log)): print(line, file=sys.stderr)
+    for line in speed_report(port, log): print(line, file=sys.stderr)
     try:
         print(f'The first reply waits while the model reads {label}\'s instructions (about 20,000 tokens): '
               'on some Macs that takes several minutes. Later replies only read what\'s new.', file=sys.stderr)

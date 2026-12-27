@@ -445,6 +445,19 @@ private struct GGUFSidebar: View {
             Spacer()
             Divider()
             Button {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.message = "Choose a folder with GGUF models. Keep all shards of a split model together."
+                if panel.runModal() == .OK, let url = panel.url {
+                    model.addModelFolder(url.path)
+                    downloading = false
+                }
+            } label: {
+                Label("Add folder…", systemImage: "plus").font(.system(size: 11))
+            }
+            .buttonStyle(.plain).padding(.top, 12)
+            Button {
                 downloading = true
             } label: {
                 Label("Download a GGUF…", systemImage: "arrow.down.circle")
@@ -544,6 +557,9 @@ private struct RunPanel: View {
                     Text("Start on port").font(.caption)
                     TextField("Port", value: Binding(get: { model.launchPort }, set: { model.launchPort = $0 }), format: .number.grouping(.never))
                         .frame(width: 90)
+                }
+                if let selected = model.selectedModel, selected.isGGUF, Qwen4Boost.supports(selected.path) {
+                    Qwen4BoostView(model: model, selected: selected)
                 }
                 if let selected = model.selectedModel, !selected.isGGUF, let drafter = DynoBoost.drafter(for: selected.name) {
                     HStack(spacing: 8) {

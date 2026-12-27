@@ -28,7 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-from . import activity
+from . import activity, gguf_boost
 from .exporters import PROMETHEUS_CONTENT_TYPE, prometheus_text, stats_json
 from .metrics import MetricsRegistry
 from ..apis import CodingAPIsMixin
@@ -62,11 +62,17 @@ def _value(argv: list[str], name: str) -> Optional[str]:
     return None
 
 
-def find_llama_server() -> Optional[str]:
-    """The app's own llama.cpp build first (the app passes it in DYNO_LLAMA_SERVER), then any other on this Mac."""
+def find_llama_server(boost: bool = False) -> Optional[str]:
+    """Prefer an explicit override, then this app's runtime, then installed alternatives."""
     home = Path.home()
-    candidates = [os.environ.get("DYNO_LLAMA_SERVER"), "/Applications/Dyno.app/Contents/Resources/pool-runtime/llama-server",
-                  *sorted(glob.glob(str(home / ".mlx-dyno/runtimes/llama-*/llama-server")), reverse=True), shutil.which("llama-server")]
+    # Resolve relative to this app as well as /Applications so development builds are self-contained.
+    resources = Path(__file__).resolve().parents[3]
+    candidates = [os.environ.get("DYNO_LLAMA_SERVER")]
+    for runtime in (["boost-runtime", "pool-runtime"] if boost else ["pool-runtime"]):
+        candidates.extend([str(resources / runtime / "llama-server"),
+                           f"/Applications/Dyno.app/Contents/Resources/{runtime}/llama-server"])
+    candidates.extend(sorted(glob.glob(str(home / ".mlx-dyno/runtimes/llama-*/llama-server")), reverse=True))
+    candidates.append(shutil.which("llama-server"))
     return next((c for c in candidates if c and os.path.isfile(c) and os.access(c, os.X_OK)), None)
 
 
@@ -100,12 +106,18 @@ def metadata(path: str, wanted: tuple[str, ...] = ("general.architecture", "gene
         if version < 2: raise ValueError(f"GGUF version {version} is too old")
         for _ in range(count):
             key = string()
+            if key.startswith("tokenizer.") and found.get("general.architecture") == "qwen4exp":
+                break  # the architecture keys precede the vocabulary
             item = value(struct.unpack("<I", read(4))[0])
+            if key == "qwen4exp.nextn_predict_layers": found[key] = item
             if key in wanted or key.endswith(".context_length"): found[key] = item
             arch = found.get("general.architecture")
-            if all(k in found for k in wanted) and arch and f"{arch}.context_length" in found: break
+            if arch != "qwen4exp" and all(k in found for k in wanted) and arch and f"{arch}.context_length" in found: break
     arch = found.get("general.architecture")
-    return {"architecture": arch, "name": found.get("general.name"), "context_length": found.get(f"{arch}.context_length")}
+    header = {"architecture": arch, "name": found.get("general.name"), "context_length": found.get(f"{arch}.context_length")}
+    if arch == "qwen4exp":
+        header["nextn"] = found.get("qwen4exp.nextn_predict_layers", 0)
+    return header
 
 
 def llama_arguments(argv: list[str]) -> tuple[str, int, str, list[str]]:
@@ -123,7 +135,7 @@ def llama_arguments(argv: list[str]) -> tuple[str, int, str, list[str]]:
         elif name == "--port": port = int(value)
         elif name in FLAGS: flags += [FLAGS[name], value]; given.add(name)
         elif name in IGNORED:
-            if name == "--draft-model": print("Speculative decoding: a draft model isn't used with GGUF models.", flush=True)
+            if name == "--draft-model": print("GGUF ignores --draft-model. Use --speculative dflash with --dflash-drafter for Qwen4.", flush=True)
         else: raise SystemExit(f"{name} isn't available for GGUF models.")
     if "--decode-concurrency" not in given: flags += ["--parallel", "1"]
     if "--ctx-size" not in given:
@@ -334,6 +346,7 @@ class Timing:
     def __init__(self, model: str):
         self.record = registry.begin_request(model)
         self.finished = False
+        self._drafted = self._accepted = 0
         activity.watch(registry)
         activity.received(self.record)
 
@@ -367,6 +380,12 @@ class Timing:
     def _timings(self, payload: dict) -> None:
         timings = payload.get("timings")
         if isinstance(timings, dict) and timings.get("predicted_n") is not None:
+            # Some streaming backends repeat cumulative timings on the final usage frame.
+            drafted = int(timings.get("draft_n") or 0)
+            accepted = int(timings.get("draft_n_accepted") or 0)
+            if drafted > self._drafted and self._accepted <= accepted <= drafted:
+                registry.note_speculation(0, drafted - self._drafted, accepted - self._accepted)
+                self._drafted, self._accepted = drafted, accepted
             cached = int(timings.get("cache_n") or 0)
             registry.note_usage(self.record, prompt_tokens=int(timings.get("prompt_n") or 0) + cached, cached_tokens=cached)
             self.record.completion_tokens = int(timings["predicted_n"])
@@ -393,7 +412,19 @@ def main(argv: list[str], options: dict[str, Any], banner: str) -> int:
     except ValueError as error: print(f"Could not read the launch options: {error}", file=sys.stderr); return 1
     if not os.path.isfile(model):
         print(f"Could not load the model: {model} doesn't exist.", file=sys.stderr, flush=True); return 1
-    binary = find_llama_server()
+    try:
+        header = metadata(model)
+        if gguf_boost.is_draft(model) or header.get("architecture") == "dflash":
+            raise ValueError("Choose the full model as --model and the draft file as --mtp-head or --dflash-drafter.")
+        # Parsed separately so the limit never reaches a backend without a drafter.
+        limit = _value(argv, "--num-draft-tokens")
+        if limit is not None:
+            options = dict(options, draft_tokens=limit)
+        mode, draft_flags = gguf_boost.configure(model, header, options, flags)
+    except (OSError, ValueError, struct.error, OverflowError) as error:
+        print(f"Could not start GGUF model: {error}", file=sys.stderr, flush=True)
+        return 1
+    binary = find_llama_server(boost=gguf_boost.compatible(model, header))
     if binary is None:
         print("Could not load the model: llama.cpp's llama-server wasn't found. Reinstall Dyno, or install llama.cpp "
               "(brew install llama.cpp).", file=sys.stderr, flush=True)
@@ -409,13 +440,24 @@ def main(argv: list[str], options: dict[str, Any], banner: str) -> int:
         print("Web access: on (chat requests without tools can search the web and read public pages).", flush=True)
 
     started = time.perf_counter()
-    backend = Backend(binary, model, flags)
+    backend = Backend(binary, model, flags + draft_flags)
     signal.signal(signal.SIGTERM, lambda *_: (backend.stop(), os._exit(0)))
     try:
         problem = backend.wait_ready()
+        if problem and mode and options["mode"] == "auto":
+            backend.stop()
+            print(f"Dyno Boost unavailable ({problem[:240]}). Retrying without drafting.", flush=True)
+            mode = None
+            backend = Backend(binary, model, flags)
+            problem = backend.wait_ready()
         if problem:
             print(f"Could not load the model: {problem[:420]}", file=sys.stderr, flush=True)
             return 1
+        registry.speculative = mode
+        if mode:
+            method = "DFlash2" if mode == "dflash" else "MTP"
+            limit = draft_flags[draft_flags.index("--spec-draft-n-max") + 1]
+            print(f"Dyno Boost: {method}, up to {limit} draft tokens.", flush=True)
         registry.note_model_loaded(name=model, load_seconds=time.perf_counter() - started)
         registry.tool_calls = "own"
         GGUFHandler.backend, GGUFHandler.model_path = backend.url, model

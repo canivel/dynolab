@@ -24,19 +24,23 @@ public enum ModelRemoval {
         guard manager.fileExists(atPath: url.path) || (try? manager.destinationOfSymbolicLink(atPath: url.path)) != nil else {
             throw Failure.missing(path)
         }
+        let parts = GGUFModels.shards(url)
+        let files = parts.isEmpty ? [url] : parts
         let components = url.pathComponents
         var targets: [URL]
         if let i = components.firstIndex(where: { $0.hasPrefix("models--") }), components.count > i + 1, components[i + 1] == "snapshots" {
             let repo = URL(fileURLWithPath: NSString.path(withComponents: Array(components[...i]))).standardizedFileURL
             if url.pathExtension.lowercased() == "gguf" && modelFiles(in: repo.appendingPathComponent("snapshots"), ext: "gguf") > 1 {
-                targets = [url]
-                let blob = url.resolvingSymlinksInPath().standardizedFileURL
-                if blob != url, blob.path.hasPrefix(repo.path + "/") { targets.append(blob) }
+                targets = files
+                for part in files {
+                    let blob = part.resolvingSymlinksInPath().standardizedFileURL
+                    if blob != part, blob.path.hasPrefix(repo.path + "/"), !targets.contains(blob) { targets.append(blob) }
+                }
             } else {
                 targets = [repo]
             }
         } else {
-            targets = [url]
+            targets = files
         }
         let library = roots.map { URL(fileURLWithPath: $0).standardizedFileURL.resolvingSymlinksInPath().path }
         for t in targets {

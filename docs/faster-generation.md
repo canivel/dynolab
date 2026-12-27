@@ -2,6 +2,33 @@
 
 Dyno serves Qwen3.5, 3.6 and 3.8 models about twice as fast as plain MLX, with exactly the same output. Nothing to set up: start the model in **Models**, or run `dyno serve`, and it is on.
 
+## Qwen4-35B-A3B GGUF on a Mac
+
+In **Models → GGUF**, select the model. **Dyno Boost** defaults to MTP with up to three draft tokens. The model verifies the proposed tokens together. The setting applies on the next start, with decode concurrency set to one. You can also choose **DFlash2 Q4**, **DFlash2 Q8**, or **Off**. The DFlash2 setting controls the draft model’s precision. The main model stays the same.
+
+Dyno uses an embedded MTP head when present. Otherwise it looks for a separate Q8 head in the Hugging Face cache and Dyno’s download directory. If neither is available, the model starts with regular decoding. Use the download button to add the head. Selecting DFlash2 requires its own file. Downloading that file leaves MTP as the default. The app remembers your choice for Qwen4 GGUF models.
+
+For a local split model, put all the shards in one directory and use **Add folder**. The model appears once after all the parts are present. On the command line, set `MODEL` to the first shard or the single GGUF file. Run one server command at a time.
+
+```sh
+dyno serve --model "$MODEL"
+dyno serve --model "$MODEL" --speculative dflash
+dyno serve --model "$MODEL" --speculative off
+```
+
+Use `--num-draft-tokens N` to change the three-token limit for a server you start from the command line. An explicit `--speculative mtp --mtp-head /path/to/head.gguf` overrides the embedded head. With `--speculative dflash`, Dyno looks for Q4 first and then Q8. To select a specific file, add `--dflash-drafter /path/to/draft.gguf`. The [draft files](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/3260a77d6f04ad2a5b227b1915b6a1d148140fad/MTP) can also be downloaded individually.
+
+```sh
+dyno pull unsloth/Qwen4-35B-A3B-GGUF --filename MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf --revision 3260a77d6f04ad2a5b227b1915b6a1d148140fad
+dyno pull unsloth/Qwen4-35B-A3B-GGUF --filename MTP/dflash-Qwen4-35B-A3B-Q4_K_M.gguf --revision 3260a77d6f04ad2a5b227b1915b6a1d148140fad
+```
+
+Check **Performance → Logs** or the `speculative` object at `/stats` for the active method, drafted tokens and accepted tokens. The llama.cpp backend reports token counts only. Its draft round counter stays at zero. Use **Off** when comparing exact outputs. Greedy generations can differ across methods.
+
+On one M5 Max with 128 GB, Qwen4-35B-A3B Q4_K_M took a combined 14.24 seconds with drafting off, 11.80 with MTP, 12.11 with DFlash2 Q4 and 12.38 with DFlash2 Q8. Each total adds the median request times from three repetitions of five prompts with thinking off, one client and a 32,768-token context limit. MTP shortened the four short prompts from 8.45 to 5.64 seconds combined. On a 9,413-token prompt with a 22-token answer it took 6.16 seconds, compared with 5.79 with drafting off. Prompt processing accounted for most of that time.
+
+This applies to local GGUF generation. MLX still handles local Lab activation capture. The pool uses its own runtime.
+
 ## Measured
 
 Qwen3.8-27B 4-bit (`lmstudio-community/Qwen3.8-27B-MLX-4bit`) on an M5 Max with a 40-core GPU and 128 GB, nothing else running, one request at a time, thinking off. Decode speed in tokens per second, median of three runs.

@@ -25,7 +25,7 @@ struct DiscoverView: View {
                 }
                 Text(model.catalogFormat == .mlx
                      ? "MLX · Serve on Apple Silicon and run Lab experiments. Use in Models to configure and start."
-                     : "GGUF · Run through the experimental pool. Choose one quantization; MLX serving and Lab capture do not support this format.")
+                     : "GGUF · Run on this Mac or in a pool. Lab activation capture requires MLX.")
                     .font(.callout).foregroundStyle(.secondary)
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -202,7 +202,7 @@ struct DiscoverView: View {
                     }
                 } else {
                     ForEach(model.ggufModels.filter { matches($0.name + " " + ($0.repository ?? "")) }) { item in
-                        libraryRow(item.name, source: item.repository ?? item.path, detail: "GGUF · " + Format.bytes(item.size), action: "Use in Pools",
+                        libraryRow(item.name, source: item.repository ?? item.path, detail: "GGUF · " + Format.bytes(item.size), boost: Qwen4Boost.supports(item.name), action: "Use in Pools",
                                    delete: { deleting = ModelToDelete(path: item.path, name: item.name) }) { useGGUF(item.path) }
                     }
                 }

@@ -20,7 +20,7 @@ struct GGUFModelsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Download a GGUF model").font(.title3.bold())
-                Text("Enter a Hugging Face repository and choose one quantization file. Downloads can be cancelled and retried. Split GGUF files are not supported in this preview.")
+                Text("Enter a Hugging Face repository and choose one quantization file. Downloads can be cancelled and retried. For a split model, download all shards separately and use Add folder.")
                     .font(.callout).foregroundStyle(.secondary)
                 HStack {
                     TextField("organization/model-GGUF", text: $repository).textFieldStyle(.roundedBorder)

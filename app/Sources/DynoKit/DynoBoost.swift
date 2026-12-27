@@ -1,13 +1,12 @@
 import Foundation
 
-/// Which MLX models `dyno serve` speeds up with speculative decoding ("Dyno Boost").
+/// Which models `dyno serve` speeds up with speculative decoding ("Dyno Boost").
 ///
-/// Mirrors the server: dense Qwen3.5-and-later models carry a multi-token-prediction head
-/// (or have a DFlash2 drafter), named by base model, e.g. "Qwen3.8-27B". Mixture-of-experts
-/// builds ("Qwen3.6-35B-A3B") are not supported yet, and the drafter repositories are not
-/// models to serve.
+/// MLX supports dense Qwen3.5 and later Qwen3 models. GGUF supports Qwen4-35B-A3B
+/// via llama.cpp. Draft files aren't standalone models.
 public enum DynoBoost {
     public static func supports(_ name: String) -> Bool {
+        if Qwen4Boost.supports(name) { return true }
         let range = NSRange(name.startIndex..., in: name)
         guard let match = basePattern.firstMatch(in: name, range: range) else { return false }
         let base = Range(match.range, in: name).map { String(name[$0]) } ?? ""
@@ -65,6 +64,7 @@ public enum DynoBoost {
 
     public static var hubCache: String {
         ProcessInfo.processInfo.environment["HF_HUB_CACHE"]
+            ?? ProcessInfo.processInfo.environment["HF_HOME"].map { ($0 as NSString).appendingPathComponent("hub") }
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache/huggingface/hub").path
     }
 
@@ -75,4 +75,84 @@ public enum DynoBoost {
 
     private static let basePattern = try! NSRegularExpression(pattern: #"Qwen3\.\d+-\d+(?:\.\d+)?B(?:-A\d+B)?"#, options: .caseInsensitive)
     private static let moePattern = try! NSRegularExpression(pattern: #"-A\d+B$"#, options: .caseInsensitive)
+}
+
+/// Single-Mac llama.cpp settings, independent of MLX draft model preferences.
+public enum Qwen4Boost: String, CaseIterable, Sendable {
+    case mtp, dflashQ4, dflashQ8, off
+
+    public static let repository = "unsloth/Qwen4-35B-A3B-GGUF"
+    public static let revision = "3260a77d6f04ad2a5b227b1915b6a1d148140fad"
+
+    public static func supports(_ name: String) -> Bool {
+        let file = (name as NSString).lastPathComponent
+        return file.lowercased().hasSuffix(".gguf") && !isAccessory(file)
+            && file.range(of: #"(?i)\bQwen4[ _-]35B[ _-]A3B\b"#, options: .regularExpression) != nil
+    }
+
+    public static func isAccessory(_ name: String) -> Bool {
+        let file = (name as NSString).lastPathComponent.lowercased()
+        return ["mtp-", "dflash-", "mmproj-"].contains { file.hasPrefix($0) }
+    }
+
+    public var title: String {
+        switch self {
+        case .mtp: return "MTP (default)"
+        case .dflashQ4: return "DFlash2 Q4"
+        case .dflashQ8: return "DFlash2 Q8"
+        case .off: return "Off"
+        }
+    }
+
+    public var filename: String? {
+        switch self {
+        case .mtp: return "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf"
+        case .dflashQ4: return "MTP/dflash-Qwen4-35B-A3B-Q4_K_M.gguf"
+        case .dflashQ8: return "MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf"
+        case .off: return nil
+        }
+    }
+
+    public var downloadSize: String {
+        switch self {
+        case .mtp: return "2 GB"
+        case .dflashQ4: return "240 MB"
+        case .dflashQ8: return "431 MB"
+        case .off: return ""
+        }
+    }
+
+    public func arguments(draft: String?) -> [String] {
+        switch self {
+        case .off: return ["--speculative", "off"]
+        case .mtp: return ["--speculative", "auto"]
+        case .dflashQ4, .dflashQ8:
+            return ["--speculative", "dflash"] + (draft.map { ["--dflash-drafter", $0] } ?? [])
+        }
+    }
+
+    public static func drafts(hub: String = DynoBoost.hubCache, directory: String? = nil) -> [Self: String] {
+        let fm = FileManager.default
+        let snapshots = URL(fileURLWithPath: hub).appendingPathComponent("models--unsloth--Qwen4-35B-A3B-GGUF/snapshots")
+        let local = directory.map { URL(fileURLWithPath: $0) } ?? fm.homeDirectoryForCurrentUser.appendingPathComponent(".mlx-dyno/gguf")
+        func folders(_ root: URL) -> [URL] {
+            ((try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [])
+                .sorted { $0.path < $1.path }
+        }
+        let roots = [snapshots.appendingPathComponent(revision)] + folders(snapshots) + folders(local)
+        var result: [Self: String] = [:]
+        for mode in allCases {
+            guard let name = mode.filename else { continue }
+            for root in roots {
+                let file = root.appendingPathComponent(name)
+                guard let handle = try? FileHandle(forReadingFrom: file) else { continue }
+                defer { try? handle.close() }
+                if (try? handle.read(upToCount: 4)) == Data("GGUF".utf8) {
+                    result[mode] = file.path
+                    break
+                }
+            }
+        }
+        return result
+    }
 }
