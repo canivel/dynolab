@@ -21,7 +21,7 @@ static VULKAN: Package = if cfg!(windows) {
 };
 
 #[derive(Debug, Clone, Serialize)]
-pub struct Card { pub id: String, pub name: String, pub memory: u64, cuda: bool }
+pub struct Card { pub id: String, pub name: String, pub memory: u64, pub(crate) cuda: bool }
 
 /// This computer's NVIDIA GPUs, the largest first.
 pub fn cards() -> Vec<Card> {

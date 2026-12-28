@@ -10,7 +10,7 @@ This is the Mac app's sibling, written in Rust: `dyno-lab` is the window and `dy
 | --- | --- | --- |
 | Agents | Yes | Tests unmodified agents on fixed tasks. No environment editor, teams or alerts yet |
 | Evals | Yes | Results of agent tests only. No Inspect AI yet |
-| Models | Yes | GGUF with llama.cpp on the GPU (Vulkan) or processor, instead of MLX |
+| Models | Yes | GGUF with llama.cpp on the GPU (CUDA on recent NVIDIA GPUs on Windows, otherwise Vulkan) or processor, instead of MLX. Qwen4 drafts ahead with its MTP layer |
 | Discover | Yes | GGUF only |
 | Chat | Yes | Plain chat. No assistant that uses tools yet |
 | Performance | Yes | GPU numbers need an NVIDIA GPU |
@@ -21,7 +21,7 @@ This is the Mac app's sibling, written in Rust: `dyno-lab` is the window and `dy
 
 Agent tests need Docker. On Windows that is Docker Desktop.
 
-1. Open `dyno-lab`. In **Discover**, download a GGUF model. In **Models**, press Start. The first start downloads llama.cpp (about 30 MB) and checks it.
+1. Open `dyno-lab`. In **Discover**, download a GGUF model. In **Models**, press Start. The first start downloads llama.cpp and checks it: about 670 MB for a recent NVIDIA GPU on Windows, about 30 MB otherwise.
 2. In **Agents → Advanced**, run both checks once.
 3. In **Agents → Setup**, choose tasks and press Start test. Watch it in **Room & Observer**.
 

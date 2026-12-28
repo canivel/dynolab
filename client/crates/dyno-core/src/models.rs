@@ -8,14 +8,15 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Serialize)]
 pub struct LocalModel {
     pub path: PathBuf, pub name: String, pub publisher: String, pub size: u64,
-    pub architecture: Option<String>, pub context: Option<u64>, pub problem: Option<String>,
+    pub architecture: Option<String>, pub context: Option<u64>, pub mtp: bool, pub problem: Option<String>,
 }
 
 #[derive(Debug, Default, PartialEq)]
-pub struct Header { pub architecture: Option<String>, pub context: Option<u64> }
+pub struct Header { pub architecture: Option<String>, pub context: Option<u64>,
+    /// It has a layer that drafts the next tokens (multi-token prediction).
+    pub mtp: bool }
 
-/// Read a GGUF header until the architecture and context length are known. They come before the
-/// tokenizer's long arrays, so this reads a few kilobytes of a file that may be many gigabytes.
+/// Read what a GGUF header says about the model itself. That comes before the tokenizer's long arrays, so this reads a few kilobytes of a file that may be many gigabytes.
 pub fn header(r: &mut (impl Read + Seek)) -> Result<Header> {
     fn bytes<const N: usize>(r: &mut impl Read) -> Result<[u8; N]> {
         let mut b = [0; N];
@@ -39,6 +40,7 @@ pub fn header(r: &mut (impl Read + Seek)) -> Result<Header> {
     let mut out = Header::default();
     for _ in 0..count {
         let key = text(r)?;
+        if key.starts_with("tokenizer.") && out.architecture.is_some() && out.context.is_some() { break; }
         let kind = u32::from_le_bytes(bytes(r)?);
         match kind {
             8 => {
@@ -61,12 +63,12 @@ pub fn header(r: &mut (impl Read + Seek)) -> Result<Header> {
             }
             4 if key.ends_with(".context_length") => out.context = Some(u32::from_le_bytes(bytes(r)?).into()),
             10 if key.ends_with(".context_length") => out.context = Some(u64::from_le_bytes(bytes(r)?)),
+            4 if key.ends_with(".nextn_predict_layers") => out.mtp = u32::from_le_bytes(bytes(r)?) > 0,
             k => match width(k) {
                 Some(w) => { r.seek(SeekFrom::Current(w))?; }
                 None => bail!("unknown value type {k}"),
             },
         }
-        if out.architecture.is_some() && out.context.is_some() { break; }
     }
     Ok(out)
 }
@@ -115,7 +117,7 @@ pub fn scan(extra: &[PathBuf]) -> Result<Vec<LocalModel>> {
         let head = std::fs::File::open(&path).map_err(Into::into).and_then(|f| header(&mut BufReader::new(f)));
         let head = head.unwrap_or_else(|e| { problem = Some(format!("can't be read: {e}")); Header::default() });
         let name = split.map_or(file.trim_end_matches(".gguf"), |s| s.0).to_string();
-        out.push(LocalModel { publisher: publisher(&path), path, name, size, architecture: head.architecture, context: head.context, problem });
+        out.push(LocalModel { publisher: publisher(&path), path, name, size, architecture: head.architecture, context: head.context, mtp: head.mtp, problem });
     }
     out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.path.cmp(&b.path)));
     out.dedup_by(|a, b| a.path == b.path);
@@ -158,14 +160,17 @@ mod tests {
         let mut f = b"GGUF".to_vec();
         f.extend(3u32.to_le_bytes());
         f.extend(0u64.to_le_bytes());
-        f.extend(4u64.to_le_bytes());
+        f.extend(6u64.to_le_bytes());
         for part in [string("general.architecture"), 8u32.to_le_bytes().into(), string("qwen3"),
             string("tags"), 9u32.to_le_bytes().into(), 8u32.to_le_bytes().into(), 2u64.to_le_bytes().into(), string("a"), string("bcd"),
             string("qwen3.block_count"), 4u32.to_le_bytes().into(), 36u32.to_le_bytes().into(),
-            string("qwen3.context_length"), 4u32.to_le_bytes().into(), 40960u32.to_le_bytes().into()] {
+            string("qwen3.context_length"), 4u32.to_le_bytes().into(), 40960u32.to_le_bytes().into(),
+            string("qwen3.nextn_predict_layers"), 4u32.to_le_bytes().into(), 1u32.to_le_bytes().into(),
+            // It stops here, so nothing after this name is needed.
+            string("tokenizer.ggml.model")] {
             f.extend(part);
         }
-        assert_eq!(header(&mut std::io::Cursor::new(&f)).unwrap(), Header { architecture: Some("qwen3".into()), context: Some(40960) });
+        assert_eq!(header(&mut std::io::Cursor::new(&f)).unwrap(), Header { architecture: Some("qwen3".into()), context: Some(40960), mtp: true });
         assert!(header(&mut std::io::Cursor::new(&f[..60])).is_err());
         assert!(header(&mut std::io::Cursor::new(b"PK\x03\x04 not a model")).is_err());
     }

@@ -1,7 +1,7 @@
 // Models: the GGUF files on this computer, and the one that is running.
 import { h, fill, seg, cap, field, call, ask, go, bin, saved, save, bytes, state } from './app.js';
 
-const DEFAULTS = { port: 8971, device: 'gpu', thinking: 'default', context: 0, parallel: 1, threads: 0, temperature: null, top_p: null, top_k: null };
+const DEFAULTS = { port: 8971, device: 'gpu', thinking: 'default', mtp: 'default', context: 0, parallel: 1, threads: 0, temperature: null, top_p: null, top_k: null };
 const options = saved('launch', DEFAULTS);
 let wanted = localStorage.getItem('model');
 
@@ -40,7 +40,7 @@ export function create() {
     const m = chosen(), v = s?.server, mine = v && v.path === m?.path, busy = v?.phase === 'starting' && mine, on = v?.phase === 'running' && mine;
     const get = s?.downloads.find(d => d.id === 'llama.cpp');
     const note = !m ? 'Pick a model on the left' : on ? `Running${v.device === 'pool' ? ' across two computers' : ''} · OpenAI API on 127.0.0.1:${v.port}` + (v.load_seconds ? ` · loaded in ${v.load_seconds.toFixed(1)} s` : '') : busy ? 'Loading into memory…'
-      : get ? `Getting llama.cpp · ${bytes(get.done)} of ${bytes(get.total)}` : v?.phase === 'failed' && mine ? v.error : m.problem ?? [bytes(m.size), m.architecture, m.context && `${m.context.toLocaleString()} token context`, 'ready to start'].filter(Boolean).join(' · ');
+      : get ? `Getting llama.cpp · ${bytes(get.done)} of ${bytes(get.total)}` : v?.phase === 'failed' && mine ? v.error : m.problem ?? [bytes(m.size), m.architecture, m.context && `${m.context.toLocaleString()} token context`, m.mtp && 'MTP', 'ready to start'].filter(Boolean).join(' · ');
     fill(controls, [m, note, busy, on, !!get], () => h('div.row.top', {}, h('div.grow', {}, h('h2.cut', { title: m?.path }, m?.name ?? 'No model selected'), h('p.text', { class: v?.phase === 'failed' && mine ? 'warn' : 'soft' }, note)),
       m && [on ? h('button', { onclick: () => call('server_stop') }, 'Stop') : busy || get ? h('button', { onclick: () => call('server_stop') }, 'Cancel') : h('button.primary', { disabled: !!m.problem, onclick: () => start(m) }, 'Start'),
         h('button', { onclick: () => call('show_model', { path: m.path }) }, 'Show file'),
@@ -54,10 +54,11 @@ export function create() {
     launch.replaceChildren(h('details.card', {}, h('summary', {}, h('span.cap', {}, 'Launch options')),
       h('div.fields', {}, field('Run on', seg([['gpu', 'GPU'], ['cpu', 'Processor']], options.device, v => { change('device', v); const open = launch.firstChild.open; drawLaunch(); launch.firstChild.open = open; }, 'Run on')),
         field('Thinking', h('select', { onchange: e => change('thinking', e.target.value) }, [['default', 'Model default'], ['on', 'On'], ['off', 'Off']].map(([v, t]) => h('option', { value: v, selected: options.thinking === v }, t)))),
+        field('Draft ahead (MTP)', h('select', { onchange: e => change('mtp', e.target.value) }, [['default', 'Automatic'], ['on', 'On'], ['off', 'Off']].map(([v, t]) => h('option', { value: v, selected: options.mtp === v }, t)))),
         field('Port', h('input', { type: 'number', min: 1024, max: 65535, value: options.port, onchange: e => { const v = Number(e.target.value); if (v >= 1024 && v <= 65535) change('port', v); e.target.value = options.port; } })),
         field('Context (tokens)', number('context', 512, 1048576, 1024, 0)), field('Requests at once', number('parallel', 1, 16, 1, 1)), field('Processor threads', number('threads', 1, 256, 1, 0)),
         field('Temperature', number('temperature', 0, 2, 0.05)), field('Top-p', number('top_p', 0.05, 1, 0.05)), field('Top-k', number('top_k', 1, 200, 1))),
-      h('p.small.soft', {}, 'These apply the next time a model starts. Automatic context is the model’s own, up to 65,536 tokens, and less if the GPU is short of memory.')));
+      h('p.small.soft', { style: 'margin-top: 12px' }, 'These apply the next time a model starts. Automatic context is the model’s own, up to 65,536 tokens, and less if the GPU is short of memory. Drafting ahead makes models with an MTP layer write faster. Automatic uses it with Qwen4, where it’s tested; choose On to try it with another.')));
   }
   function drawNumbers(s) {
     const on = s?.server.phase === 'running', t = s?.server.stats;

@@ -9,7 +9,7 @@ Dyno Lab has a Mac app and, from this branch, a Rust client for Windows and Linu
 | Branch | `main` | `rust-client` |
 | Code | everything outside `client/` | `client/` and `.github/workflows/client.yml` only |
 | Version | `pyproject.toml` | `client/Cargo.toml` |
-| Tags | `v0.6.21` | `client-v0.1.0-preview.4` |
+| Tags | `v0.6.21` | `client-v0.1.0-preview.5` |
 | CI and releases | `ci.yml`, `release.yml` | `client.yml` |
 | Updates | Sparkle, from the latest release | downloaded by hand for now |
 

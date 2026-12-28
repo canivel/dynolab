@@ -17,8 +17,15 @@ const CONTEXT: u64 = 65536;
 #[derive(Debug)]
 pub struct Package { pub build: &'static str, pub folder: &'static str, pub files: &'static [(&'static str, u64, &'static str)] }
 
-/// The pinned build for this system. Vulkan runs on NVIDIA, AMD and Intel GPUs, and it includes the CPU version.
+/// The pinned build for this system: CUDA for a recent NVIDIA GPU on Windows, where it's faster and models newer to
+/// llama.cpp are more reliable. Vulkan runs on any GPU. Both include the CPU version.
 fn package() -> Option<&'static Package> {
+    static NVIDIA: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| crate::pool::gear::cards().first().is_some_and(|c| c.cuda));
+    if cfg!(all(windows, target_arch = "x86_64")) && *NVIDIA {
+        return Some(&Package { build: "b13604", folder: "llama-b13604-cuda", files: &[
+            ("llama-b13604-bin-win-cuda-13.5-x64.zip", 239_839_375, "ecafe7f65b38f072e49aa40532f163727fffd5a2a4e89ef3c6dc3935622420c8"),
+            ("cudart-llama-bin-win-cuda-13.5-x64.zip", 426_314_199, "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba")] });
+    }
     if cfg!(all(windows, target_arch = "x86_64")) {
         Some(&Package { build: "b13604", folder: "llama-b13604", files: &[("llama-b13604-bin-win-vulkan-x64.zip", 31_132_407, "9abf9b95fa803fb9f8a716b9460283511e4ac590310b72685f8b80932af94e27")] })
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
@@ -109,6 +116,8 @@ pub struct Options {
     pub device: String,
     /// "default", "on" or "off". Only for models whose chat template supports it.
     pub thinking: String,
+    /// Draft tokens with the model's own MTP layer: "default" for models tested with it, "on" or "off".
+    pub mtp: String,
     /// Tokens; 0 uses the model's own, up to 65,536.
     pub context: u64,
     pub parallel: u32,
@@ -121,11 +130,17 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { port: 8971, device: "gpu".into(), thinking: "default".into(), context: 0, parallel: 1, threads: 0, temperature: None, top_p: None, top_k: None }
+        Options { port: 8971, device: "gpu".into(), thinking: "default".into(), mtp: "default".into(), context: 0, parallel: 1, threads: 0, temperature: None, top_p: None, top_k: None }
     }
 }
 
 impl Options {
+    /// Not for pools: their older build has less support for it.
+    fn drafting(&self, model: &crate::models::Header) -> &'static [&'static str] {
+        let tested = model.architecture.as_deref().is_some_and(|a| a.starts_with("qwen4"));
+        if model.mtp && (self.mtp == "on" || self.mtp == "default" && tested) { &["--spec-type", "draft-mtp", "--spec-draft-n-max", "3"] } else { &[] }
+    }
+
     fn arguments(&self, model: &Path, alias: &str, trained: Option<u64>) -> Vec<String> {
         let mut a: Vec<String> = ["--host", "127.0.0.1", "--jinja", "--metrics", "--no-ui", "--kv-unified"].map(String::from).to_vec();
         let mut add = |k: &str, v: String| a.extend([k.to_string(), v]);
@@ -203,7 +218,9 @@ impl Server {
     }
 
     pub async fn start(&self, model: &Path, options: &Options) -> Result<()> {
-        self.launch(tokio::process::Command::new(find().context("llama.cpp isn't installed yet")?), model, options).await
+        let mut command = tokio::process::Command::new(find().context("llama.cpp isn't installed yet")?);
+        command.args(options.drafting(&read(model)?));
+        self.launch(command, model, options).await
     }
 
     /// Start with `command`, which can add its own arguments: a pool uses another build.
@@ -213,7 +230,7 @@ impl Server {
         if busy(options.port) {
             bail!("Port {} is already in use. Choose another one, or stop what's using it.", options.port);
         }
-        let head = crate::models::header(&mut std::io::BufReader::new(std::fs::File::open(model).with_context(|| format!("{}", model.display()))?))?;
+        let head = read(model)?;
         let file = model.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let name = crate::models::split_part(&format!("{file}.gguf")).map_or(file.clone(), |s| s.0.to_string());
         command.args(options.arguments(model, &name, head.context)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
@@ -303,6 +320,10 @@ impl Server {
     }
 }
 
+fn read(model: &Path) -> Result<crate::models::Header> {
+    crate::models::header(&mut std::io::BufReader::new(std::fs::File::open(model).with_context(|| format!("{}", model.display()))?))
+}
+
 /// Why a model didn't load, from llama-server's log: the cause rather than the last line.
 fn failure(log: &[String]) -> Option<String> {
     let mark = "error loading model: ";
@@ -332,6 +353,17 @@ mod tests {
         assert!(a.contains("--host 127.0.0.1") && a.contains("--ctx-size 65536") && a.contains("--device none") && a.contains(r#"{"enable_thinking":false}"#), "{a}");
         let a = Options::default().arguments(Path::new("m.gguf"), "m", Some(40_960)).join(" ");
         assert!(a.contains("--load-mode none") && !a.contains("--ctx-size") && !a.contains("--device") && !a.contains("kwargs"), "{a}");
+    }
+
+    #[test]
+    fn drafts_only_with_an_mtp_layer() {
+        let model = |a: &str, mtp| crate::models::Header { architecture: Some(a.into()), context: None, mtp };
+        let with = |mtp: &str| Options { mtp: mtp.into(), ..Default::default() };
+        assert_eq!(with("default").drafting(&model("qwen4exp", true)).len(), 4);
+        for (o, m) in [("default", model("qwen35", true)), ("off", model("qwen4exp", true)), ("on", model("qwen4exp", false))] {
+            assert!(with(o).drafting(&m).is_empty(), "{o} {m:?}");
+        }
+        assert!(!with("on").drafting(&model("qwen35", true)).is_empty());
     }
 
     #[test]

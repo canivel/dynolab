@@ -1325,7 +1325,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "dyno-app"
-version = "0.1.0-preview.4"
+version = "0.1.0-preview.5"
 dependencies = [
  "anyhow",
  "dyno-core",
@@ -1342,7 +1342,7 @@ dependencies = [
 
 [[package]]
 name = "dyno-cli"
-version = "0.1.0-preview.4"
+version = "0.1.0-preview.5"
 dependencies = [
  "anyhow",
  "clap",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "dyno-core"
-version = "0.1.0-preview.4"
+version = "0.1.0-preview.5"
 dependencies = [
  "anyhow",
  "axum",
