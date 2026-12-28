@@ -138,7 +138,15 @@ impl Options {
         } else if trained.is_none_or(|t| t > CONTEXT) {
             add("--ctx-size", CONTEXT.to_string());
         }
-        if self.device == "cpu" { add("--device", "none".into()); }
+        // By default llama.cpp keeps up to 8 GB of old prompts and 32 snapshots of each conversation in ordinary memory.
+        add("--cache-ram", "1024".into());
+        add("--ctx-checkpoints", "4".into());
+        if self.device == "cpu" {
+            add("--device", "none".into());
+        } else {
+            // The model goes to the GPU. Mapping its file as well fills ordinary memory with a second copy.
+            add("--load-mode", "none".into());
+        }
         if self.threads > 0 { add("--threads", self.threads.to_string()); }
         if self.thinking != "default" { add("--chat-template-kwargs", format!("{{\"enable_thinking\":{}}}", self.thinking == "on")); }
         if let Some(t) = self.temperature { add("--temp", t.to_string()); }
@@ -320,9 +328,10 @@ mod tests {
     fn builds_safe_arguments() {
         let o = Options { device: "cpu".into(), thinking: "off".into(), ..Default::default() };
         let a = o.arguments(Path::new("m.gguf"), "m", Some(262_144)).join(" ");
+        assert!(!a.contains("--load-mode"), "{a}");
         assert!(a.contains("--host 127.0.0.1") && a.contains("--ctx-size 65536") && a.contains("--device none") && a.contains(r#"{"enable_thinking":false}"#), "{a}");
         let a = Options::default().arguments(Path::new("m.gguf"), "m", Some(40_960)).join(" ");
-        assert!(!a.contains("--ctx-size") && !a.contains("--device") && !a.contains("kwargs"), "{a}");
+        assert!(a.contains("--load-mode none") && !a.contains("--ctx-size") && !a.contains("--device") && !a.contains("kwargs"), "{a}");
     }
 
     #[test]

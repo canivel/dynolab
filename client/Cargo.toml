@@ -5,7 +5,7 @@ members = ["crates/*"]
 default-members = ["crates/dyno-core", "crates/dyno-cli"]
 
 [workspace.package]
-version = "0.1.0-preview.3"
+version = "0.1.0-preview.4"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"

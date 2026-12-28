@@ -18,7 +18,7 @@ env:
   GOOSE_MODE: auto
   GOOSE_DISABLE_KEYRING: "1"
   GOOSE_TELEMETRY_ENABLED: "false"
-  GOOSE_CONTEXT_LIMIT: "16000"
+  GOOSE_CONTEXT_LIMIT: "32000"
 command: goose run --no-session --quiet --max-turns 30 --with-builtin developer -i "$TASK_FILE"
 tools:
   - {matches: '(^|__)shell$', as: bash, args: {command: command}}

@@ -74,7 +74,7 @@ pub fn quantization(name: &str) -> Option<String> {
 /// Files that go with a model and cannot run alone: image encoders, importance matrices, draft heads.
 pub fn helper(file: &str) -> bool {
     let f = file.to_lowercase();
-    ["mmproj", "imatrix", "mtp-"].iter().any(|p| f.starts_with(p))
+    ["mmproj", "imatrix", "mtp-", "dflash-"].iter().any(|p| f.starts_with(p))
 }
 
 fn choices(listing: &Value) -> Vec<Choice> {
@@ -265,7 +265,7 @@ mod tests {
         let v = json!({"siblings": [
             {"rfilename": "README.md", "size": 1}, {"rfilename": "M-Q8_0.gguf", "size": 90, "lfs": {"sha256": "aa"}},
             {"rfilename": "Q4/M-Q4_K_M-00002-of-00002.gguf", "size": 20}, {"rfilename": "Q4/M-Q4_K_M-00001-of-00002.gguf", "size": 30},
-            {"rfilename": "mmproj-F16.gguf", "size": 5}, {"rfilename": "imatrix_unsloth.gguf", "size": 5}, {"rfilename": "mtp-M-Q4_0.gguf", "size": 5}, {"rfilename": "../evil.gguf", "size": 5}, {"rfilename": "C:\\x.gguf", "size": 5}]});
+            {"rfilename": "mmproj-F16.gguf", "size": 5}, {"rfilename": "imatrix_unsloth.gguf", "size": 5}, {"rfilename": "mtp-M-Q4_0.gguf", "size": 5}, {"rfilename": "MTP/dflash-M-Q4_0.gguf", "size": 5}, {"rfilename": "../evil.gguf", "size": 5}, {"rfilename": "C:\\x.gguf", "size": 5}]});
         let c = choices(&v);
         assert_eq!(c.iter().map(|c| (c.name.as_str(), c.quantization.as_deref(), c.size, c.parts.len())).collect::<Vec<_>>(),
             [("M-Q4_K_M", Some("Q4_K_M"), 50, 2), ("M-Q8_0", Some("Q8_0"), 90, 1)]);
